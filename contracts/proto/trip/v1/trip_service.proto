@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package tripgo.trip.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1;tripv1";
+
+// TripService управляет поездками и записанными точками их маршрутов.
+service TripService {
+  // CreateTrip создаёт новую активную поездку.
+  rpc CreateTrip(CreateTripRequest) returns (Trip);
+
+  // GetTrip возвращает поездку по идентификатору.
+  rpc GetTrip(GetTripRequest) returns (Trip);
+
+  // FinishTrip завершает активную поездку.
+  rpc FinishTrip(FinishTripRequest) returns (Trip);
+
+  // AddPosition сохраняет очередную точку маршрута поездки.
+  rpc AddPosition(AddPositionRequest) returns (Position);
+
+  // ListPositions возвращает точки маршрута в хронологическом порядке.
+  rpc ListPositions(ListPositionsRequest) returns (ListPositionsResponse);
+
+  // WatchTripPositions передаёт новые точки маршрута по мере их сохранения.
+  rpc WatchTripPositions(WatchTripPositionsRequest) returns (stream Position);
+}
+
+// Coordinates задаёт географические координаты в градусах.
+message Coordinates {
+  // Latitude находится в диапазоне от -90 до 90.
+  double latitude = 1;
+
+  // Longitude находится в диапазоне от -180 до 180.
+  double longitude = 2;
+}
+
+// Trip представляет поездку вместе с её текущим состоянием.
+message Trip {
+  // TripStatus описывает состояние поездки.
+  enum TripStatus {
+    TRIP_STATUS_UNSPECIFIED = 0;
+    TRIP_STATUS_ACTIVE = 1;
+    TRIP_STATUS_COMPLETED = 2;
+  }
+
+  string id = 1;
+  string user_id = 2;
+  string driver_id = 3;
+  Coordinates start_point = 4;
+  Coordinates end_point = 5;
+
+  // Price — стоимость поездки в целых рублях.
+  int64 price = 6;
+  TripStatus status = 7;
+
+  google.protobuf.Timestamp started_at = 8;
+  google.protobuf.Timestamp finished_at = 9;
+  google.protobuf.Timestamp last_position_at = 10;
+}
+
+// Position представляет сохранённую точку маршрута поездки.
+message Position {
+  int64 id = 1;
+  string trip_id = 2;
+  Coordinates coordinates = 3;
+
+  // RecordedAt — время фиксации координат на мобильном устройстве.
+  google.protobuf.Timestamp recorded_at = 4;
+}
+
+// CreateTripRequest содержит данные для создания поездки.
+message CreateTripRequest {
+  string user_id = 1;
+  string driver_id = 2;
+  Coordinates start_point = 3;
+  Coordinates end_point = 4;
+
+  // Price — стоимость поездки в целых рублях.
+  int64 price = 5;
+}
+
+// GetTripRequest идентифицирует запрашиваемую поездку.
+message GetTripRequest {
+  string trip_id = 1;
+}
+
+// FinishTripRequest идентифицирует завершаемую поездку.
+message FinishTripRequest {
+  string trip_id = 1;
+}
+
+// AddPositionRequest содержит новую точку маршрута поездки.
+message AddPositionRequest {
+  string trip_id = 1;
+  Coordinates coordinates = 2;
+
+  // RecordedAt — время фиксации координат на мобильном устройстве.
+  google.protobuf.Timestamp recorded_at = 3;
+}
+
+// ListPositionsRequest задаёт выборку точек маршрута поездки.
+message ListPositionsRequest {
+  string trip_id = 1;
+
+  // From и To ограничивают выборку по времени фиксации координат.
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+
+  // Limit ограничивает максимальное количество возвращаемых точек.
+  int32 limit = 4;
+}
+
+// ListPositionsResponse содержит точки маршрута поездки.
+message ListPositionsResponse {
+  repeated Position positions = 1;
+}
+
+// WatchTripPositionsRequest идентифицирует поездку для подписки.
+message WatchTripPositionsRequest {
+  string trip_id = 1;
+}
