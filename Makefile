@@ -9,6 +9,10 @@ IDEMPOTENCY_CLEANUP_INTERVAL ?= 1m
 OTEL_METRIC_EXPORT_INTERVAL ?= 1000
 POSITION_SCAN_BATCH_SIZE ?= 100
 
+PROTO_ROOT := contracts/proto
+PROTO_OUT := internal/generated
+PROTO_FILES := $(shell find $(PROTO_ROOT) -type f -name '*.proto' | sort)
+
 export HTTP_ADDR LOG_LEVEL SHUTDOWN_TIMEOUT
 export HTTP_READ_TIMEOUT HTTP_READ_HEADER_TIMEOUT HTTP_WRITE_TIMEOUT HTTP_IDLE_TIMEOUT
 export IDEMPOTENCY_TTL IDEMPOTENCY_CLEANUP_INTERVAL
@@ -32,6 +36,17 @@ generate:
 		-config ./api/push/oapi-codegen.yaml \
 		-o ./api/push/api.gen.go \
 		./contracts/openapi/push-service.openapi.yaml
+
+	test -n "$(PROTO_FILES)" || { echo "No .proto files"; exit 1; }
+
+	mkdir -p internal/generated
+	protoc \
+		--plugin=protoc-gen-go="$(strip $(shell go tool -n protoc-gen-go))" \
+		--plugin=protoc-gen-go-grpc="$(strip $(shell go tool -n protoc-gen-go-grpc))" \
+		--go_out=$(PROTO_OUT) --go_opt=paths=source_relative \
+		--go-grpc_out=$(PROTO_OUT) --go-grpc_opt=paths=source_relative \
+		-I $(PROTO_ROOT) \
+		$(PROTO_FILES)
 
 migrate:
 	go tool goose -dir ./migrations postgres "$$DATABASE_URL" up
