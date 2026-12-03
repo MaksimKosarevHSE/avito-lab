@@ -11,6 +11,7 @@ import (
 
 const (
 	httpAddrEnv               = "HTTP_ADDR"
+	grpcAddrEnv               = "GRPC_ADDR"
 	httpReadTimeoutEnv        = "HTTP_READ_TIMEOUT"
 	httpReadHeaderTimeoutEnv  = "HTTP_READ_HEADER_TIMEOUT"
 	httpResponseTimeoutEnv    = "HTTP_WRITE_TIMEOUT"
@@ -36,6 +37,7 @@ const (
 
 type Config struct {
 	HTTP                       HTTPConfig
+	GRPC                       GRPCConfig
 	Database                   DatabaseConfig
 	LogLevel                   slog.Level
 	ShutdownTimeout            time.Duration
@@ -63,6 +65,10 @@ type HTTPConfig struct {
 	ReadHeaderTimeout time.Duration
 	WriteTimeout      time.Duration
 	IdleTimeout       time.Duration
+}
+
+type GRPCConfig struct {
+	Addr string
 }
 
 type DatabaseConfig struct {
@@ -97,6 +103,10 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.HTTP.IdleTimeout, err = requiredPositiveDuration(httpIdleTimeoutEnv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.GRPC.Addr, err = requiredString(grpcAddrEnv)
 	if err != nil {
 		return Config{}, err
 	}
