@@ -11,10 +11,22 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/codes"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
 
 	"github.com/MaksimKosarevHSE/avito-lab/api"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/config"
 	push "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push"
+	tripv1 "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1"
+	tripgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip"
+	addpositiongrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/add_position"
+	creategrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/create"
+	finishgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/finish"
+	getgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/get"
+	listpositionsgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/list_positions"
+	watchpositionsgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/watch_positions"
 	httpapi "github.com/MaksimKosarevHSE/avito-lab/internal/http"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/http/domainerror"
 	httpmiddleware "github.com/MaksimKosarevHSE/avito-lab/internal/http/middleware"
@@ -45,6 +57,7 @@ const (
 
 type Container struct {
 	HTTPServer       *http.Server
+	GRPCServer       *grpc.Server
 	CleanupJob       *idempotency.CleanupJob
 	TripSelectionJob *posworker.SelectionJob
 	PushWorkerPool   *posworker.WorkerPool
@@ -246,6 +259,27 @@ func New(
 		IdleTimeout:       cfg.HTTP.IdleTimeout,
 	}
 
+	createTripGRPCHandler := creategrpc.New(createService)
+	getTripGRPCHandler := getgrpc.New(getService)
+	finishTripGRPCHandler := finishgrpc.New(finishService)
+	addPositionGRPCHandler := addpositiongrpc.New(createPosService)
+	listPositionsGRPCHandler := listpositionsgrpc.New(getPosService)
+	watchPositionsGRPCHandler := watchpositionsgrpc.New()
+
+	tripGRPCServer := tripgrpc.New(
+		createTripGRPCHandler,
+		getTripGRPCHandler,
+		finishTripGRPCHandler,
+		addPositionGRPCHandler,
+		listPositionsGRPCHandler,
+		watchPositionsGRPCHandler,
+	)
+
+	grpcServer := grpc.NewServer()
+	tripv1.RegisterTripServiceServer(grpcServer, tripGRPCServer)
+	healthv1.RegisterHealthServer(grpcServer, health.NewServer())
+	reflection.Register(grpcServer)
+
 	cleanupJob := idempotency.NewCleanupJob(repository,
 		cfg.IdempotencyCleanupInterval,
 		logger,
@@ -256,6 +290,7 @@ func New(
 
 	return &Container{
 		HTTPServer:       server,
+		GRPCServer:       grpcServer,
 		CleanupJob:       cleanupJob,
 		TripSelectionJob: positionSelectionJob,
 

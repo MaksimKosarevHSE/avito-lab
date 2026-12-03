@@ -13,7 +13,7 @@ PROTO_ROOT := contracts/proto
 PROTO_OUT := internal/generated
 PROTO_FILES := $(shell find $(PROTO_ROOT) -type f -name '*.proto' | sort)
 
-export HTTP_ADDR LOG_LEVEL SHUTDOWN_TIMEOUT
+export HTTP_ADDR GRPC_ADDR LOG_LEVEL SHUTDOWN_TIMEOUT
 export HTTP_READ_TIMEOUT HTTP_READ_HEADER_TIMEOUT HTTP_WRITE_TIMEOUT HTTP_IDLE_TIMEOUT
 export IDEMPOTENCY_TTL IDEMPOTENCY_CLEANUP_INTERVAL
 export DATABASE_URL DATABASE_MAX_CONNS DATABASE_MIN_CONNS
@@ -27,7 +27,7 @@ export OTEL_TRACES_SAMPLER OTEL_METRIC_EXPORT_INTERVAL
 .PHONY: generate migrate migrate-down migrate-status run lint test test-unit test-integration
 
 generate:
-	go generate ./internal/usecase/trip/... ./internal/http/trip/...
+	go generate ./internal/usecase/trip/... ./internal/http/trip/... ./internal/grpc/trip/...
 	go tool oapi-codegen \
 		-config ./api/oapi-codegen.yaml \
 		-o ./api/api.gen.go \
