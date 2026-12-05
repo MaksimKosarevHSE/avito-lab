@@ -33,6 +33,15 @@ const (
 	positionsScanBatchSizeEnv = "POSITION_SCAN_BATCH_SIZE"
 	pushHTTPURLEnv            = "PUSH_HTTP_URL"
 	pushRequestTimeoutEnv     = "PUSH_REQUEST_TIMEOUT"
+	pushGRPCAddrEnv           = "PUSH_GRPC_ADDR"
+	pushTransportEnv          = "PUSH_TRANSPORT"
+)
+
+type PushTransport string
+
+const (
+	PushTransportHTTP PushTransport = "http"
+	PushTransportGRPC PushTransport = "grpc"
 )
 
 type Config struct {
@@ -57,6 +66,8 @@ type PositionConfig struct {
 
 type PushConfig struct {
 	HTTPURL        string
+	GRPCAddr       string
+	Transport      PushTransport
 	RequestTimeout time.Duration
 }
 type HTTPConfig struct {
@@ -187,14 +198,41 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-
-	cfg.Push.HTTPURL, err = requiredString(pushHTTPURLEnv)
+	cfg.Push, err = loadPushConfig()
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.Push.RequestTimeout, err = requiredPositiveDuration(pushRequestTimeoutEnv)
+
+	return cfg, nil
+}
+
+func loadPushConfig() (PushConfig, error) {
+	var (
+		cfg PushConfig
+		err error
+	)
+
+	cfg.RequestTimeout, err = requiredPositiveDuration(pushRequestTimeoutEnv)
 	if err != nil {
-		return Config{}, err
+		return PushConfig{}, err
+	}
+
+	transport, err := requiredString(pushTransportEnv)
+	if err != nil {
+		return PushConfig{}, err
+	}
+	cfg.Transport = PushTransport(transport)
+
+	switch cfg.Transport {
+	case PushTransportGRPC:
+		cfg.GRPCAddr, err = requiredString(pushGRPCAddrEnv)
+	case PushTransportHTTP:
+		cfg.HTTPURL, err = requiredString(pushHTTPURLEnv)
+	default:
+		return PushConfig{}, fmt.Errorf("%s must be http or grpc", pushTransportEnv)
+	}
+	if err != nil {
+		return PushConfig{}, err
 	}
 
 	return cfg, nil

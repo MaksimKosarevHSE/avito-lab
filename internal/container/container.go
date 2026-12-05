@@ -18,8 +18,10 @@ import (
 
 	"github.com/MaksimKosarevHSE/avito-lab/api"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/config"
-	push "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push"
+	pushgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push/grpc"
+	pushhttp "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push/http"
 	tripv1 "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/grpc/interceptors"
 	tripgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip"
 	addpositiongrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/add_position"
 	creategrpc "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/create"
@@ -55,6 +57,11 @@ const (
 	maxRequestBodyBytes = 1 << 20
 )
 
+type positionPushClient interface {
+	posworker.PositionPusher
+	Close() error
+}
+
 type Container struct {
 	HTTPServer       *http.Server
 	GRPCServer       *grpc.Server
@@ -64,9 +71,9 @@ type Container struct {
 
 	Logger *slog.Logger
 
-	pool           *pgxpool.Pool
-	pushHTTPClient *push.PushHTTPClient
-	telemetry      *telemetry.Providers
+	pool               *pgxpool.Pool
+	positionPushClient positionPushClient
+	telemetry          *telemetry.Providers
 }
 
 func New(
@@ -189,10 +196,28 @@ func New(
 		positionMetrics,
 		positionTracer,
 	)
-	positionPusher, err := push.NewPushHTTPClient(cfg.Push.HTTPURL, cfg.Push.RequestTimeout)
-	if err != nil {
-		return nil, fmt.Errorf("create HTTP client for push service: %w", err)
+
+	var positionPusher positionPushClient
+	switch cfg.Push.Transport {
+	case config.PushTransportHTTP:
+		positionPusher, err = pushhttp.NewPushHTTPClient(cfg.Push.HTTPURL, cfg.Push.RequestTimeout)
+		if err != nil {
+			return nil, fmt.Errorf("create HTTP client for push service: %w", err)
+		}
+	case config.PushTransportGRPC:
+		positionPusher, err = pushgrpc.NewPushGRPCClient(
+			cfg.Push.GRPCAddr,
+			cfg.Push.RequestTimeout,
+			providers.Metrics.Meter(serviceName+"/push-client"),
+			logger,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("create gRPC client for push service: %w", err)
+		}
+	default:
+		return nil, fmt.Errorf("unsupported Push Service transport %q", cfg.Push.Transport)
 	}
+
 	positionWorkerPool := posworker.NewWorkerPool(cfg.Position.Workers,
 		positionQueue,
 		repository,
@@ -275,7 +300,19 @@ func New(
 		watchPositionsGRPCHandler,
 	)
 
-	grpcServer := grpc.NewServer()
+	grpcMetrics, err := interceptors.NewGRPCMetrics(providers.Metrics.Meter(serviceName + "/grpc"))
+	if err != nil {
+		return nil, err
+	}
+	grpcServer := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(
+			interceptors.Tracing(providers.Traces),
+			interceptors.Logging(logger),
+			grpcMetrics.UnaryInterceptor(),
+			interceptors.Recovery(logger),
+		),
+	)
+
 	tripv1.RegisterTripServiceServer(grpcServer, tripGRPCServer)
 	healthv1.RegisterHealthServer(grpcServer, health.NewServer())
 	reflection.Register(grpcServer)
@@ -294,11 +331,11 @@ func New(
 		CleanupJob:       cleanupJob,
 		TripSelectionJob: positionSelectionJob,
 
-		PushWorkerPool: positionWorkerPool,
-		Logger:         logger,
-		pool:           pool,
-		pushHTTPClient: positionPusher,
-		telemetry:      providers,
+		PushWorkerPool:     positionWorkerPool,
+		Logger:             logger,
+		pool:               pool,
+		positionPushClient: positionPusher,
+		telemetry:          providers,
 	}, nil
 }
 
@@ -308,7 +345,11 @@ func (c *Container) Close(ctx context.Context) error {
 	}
 
 	var result error
-	c.pushHTTPClient.CloseIdleConnections()
+	err := c.positionPushClient.Close()
+	if err != nil {
+		result = errors.Join(result, err)
+	}
+
 	if c.pool != nil {
 		result = errors.Join(result, postgres.Close(ctx, c.pool))
 	}

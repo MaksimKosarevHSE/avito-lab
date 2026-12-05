@@ -1,4 +1,4 @@
-package push
+package http
 
 import (
 	"context"
@@ -47,8 +47,10 @@ func NewPushHTTPClient(
 	}, nil
 }
 
-func (c *PushHTTPClient) CloseIdleConnections() {
+//nolint:unparam // Implements the common lifecycle contract shared with the gRPC client.
+func (c *PushHTTPClient) Close() error {
 	c.transport.CloseIdleConnections()
+	return nil
 }
 
 func (c *PushHTTPClient) PushPosition(ctx context.Context, tripID, driverID uuid.UUID) error {
