@@ -16,6 +16,7 @@ type Service struct {
 	txManager      TxManager
 	logger         *slog.Logger
 	metrics        TripMetrics
+	positionBroker positionBroker
 }
 
 type Option func(*Service)
@@ -30,11 +31,13 @@ func WithObservability(logger *slog.Logger, metrics TripMetrics) Option {
 func NewService(
 	txManager TxManager,
 	tripRepository TripRepository,
+	positionBroker positionBroker,
 	options ...Option,
 ) *Service {
 	service := &Service{
 		txManager:      txManager,
 		tripRepository: tripRepository,
+		positionBroker: positionBroker,
 	}
 	for _, option := range options {
 		option(service)
@@ -82,9 +85,10 @@ func (s *Service) Finish(ctx context.Context, id uuid.UUID) (trip.Trip, error) {
 	if s.metrics != nil {
 		s.metrics.TripCompleted(ctx)
 	}
+
 	if s.logger != nil {
 		s.logger.InfoContext(ctx, "trip completed", "trip_id", finished.ID)
 	}
-
+	s.positionBroker.FinishTrip(finished.ID)
 	return finished, nil
 }

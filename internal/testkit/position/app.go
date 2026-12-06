@@ -4,10 +4,12 @@ package positiontest
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
 	positionrepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/position"
 	triprepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/testkit"
@@ -39,6 +41,8 @@ func NewApp(t testing.TB) *App {
 			postgres.TxManager,
 			noopCanceller{},
 			noopMetrics{},
+			&noopBroker{},
+			slog.New(slog.DiscardHandler),
 		),
 	}
 }
@@ -52,3 +56,9 @@ func (noopCanceller) Cancel(uuid.UUID) bool {
 type noopMetrics struct{}
 
 func (noopMetrics) AddPositionSaved(context.Context) {}
+
+type noopBroker struct{}
+
+func (n *noopBroker) Publish(position position.Position) error {
+	return nil
+}

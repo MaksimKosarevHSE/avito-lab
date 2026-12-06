@@ -30,3 +30,7 @@ type positionPushCanceller interface {
 type positionSaveMetrics interface {
 	AddPositionSaved(ctx context.Context)
 }
+
+type positionBroker interface {
+	Publish(position position.Position) error
+}

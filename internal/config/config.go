@@ -10,31 +10,32 @@ import (
 )
 
 const (
-	httpAddrEnv               = "HTTP_ADDR"
-	grpcAddrEnv               = "GRPC_ADDR"
-	httpReadTimeoutEnv        = "HTTP_READ_TIMEOUT"
-	httpReadHeaderTimeoutEnv  = "HTTP_READ_HEADER_TIMEOUT"
-	httpResponseTimeoutEnv    = "HTTP_WRITE_TIMEOUT"
-	httpIdleTimeoutEnv        = "HTTP_IDLE_TIMEOUT"
-	logLevelEnv               = "LOG_LEVEL"
-	shutdownTimeoutEnv        = "SHUTDOWN_TIMEOUT"
-	idempotencyTTLEnv         = "IDEMPOTENCY_TTL"
-	idempotencyCleanupEnv     = "IDEMPOTENCY_CLEANUP_INTERVAL"
-	databaseURLEnv            = "DATABASE_URL"
-	databaseMaxConnsEnv       = "DATABASE_MAX_CONNS"
-	databaseMinConnsEnv       = "DATABASE_MIN_CONNS"
-	databaseMaxLifetimeEnv    = "DATABASE_MAX_CONN_LIFETIME"
-	databaseConnectEnv        = "DATABASE_CONNECT_TIMEOUT"
-	databaseQueryEnv          = "DATABASE_QUERY_TIMEOUT"
-	positionCheckIntervalEnv  = "POSITION_CHECK_INTERVAL"
-	positionsStaleAfterEnv    = "POSITION_STALE_AFTER"
-	positionsWorkersEnv       = "POSITION_WORKERS"
-	positionsQueueSizeEnv     = "POSITION_QUEUE_SIZE"
-	positionsScanBatchSizeEnv = "POSITION_SCAN_BATCH_SIZE"
-	pushHTTPURLEnv            = "PUSH_HTTP_URL"
-	pushRequestTimeoutEnv     = "PUSH_REQUEST_TIMEOUT"
-	pushGRPCAddrEnv           = "PUSH_GRPC_ADDR"
-	pushTransportEnv          = "PUSH_TRANSPORT"
+	httpAddrEnv                 = "HTTP_ADDR"
+	grpcAddrEnv                 = "GRPC_ADDR"
+	httpReadTimeoutEnv          = "HTTP_READ_TIMEOUT"
+	httpReadHeaderTimeoutEnv    = "HTTP_READ_HEADER_TIMEOUT"
+	httpResponseTimeoutEnv      = "HTTP_WRITE_TIMEOUT"
+	httpIdleTimeoutEnv          = "HTTP_IDLE_TIMEOUT"
+	logLevelEnv                 = "LOG_LEVEL"
+	shutdownTimeoutEnv          = "SHUTDOWN_TIMEOUT"
+	idempotencyTTLEnv           = "IDEMPOTENCY_TTL"
+	idempotencyCleanupEnv       = "IDEMPOTENCY_CLEANUP_INTERVAL"
+	databaseURLEnv              = "DATABASE_URL"
+	databaseMaxConnsEnv         = "DATABASE_MAX_CONNS"
+	databaseMinConnsEnv         = "DATABASE_MIN_CONNS"
+	databaseMaxLifetimeEnv      = "DATABASE_MAX_CONN_LIFETIME"
+	databaseConnectEnv          = "DATABASE_CONNECT_TIMEOUT"
+	databaseQueryEnv            = "DATABASE_QUERY_TIMEOUT"
+	positionCheckIntervalEnv    = "POSITION_CHECK_INTERVAL"
+	positionsStaleAfterEnv      = "POSITION_STALE_AFTER"
+	positionsWorkersEnv         = "POSITION_WORKERS"
+	positionsQueueSizeEnv       = "POSITION_QUEUE_SIZE"
+	positionsScanBatchSizeEnv   = "POSITION_SCAN_BATCH_SIZE"
+	pushHTTPURLEnv              = "PUSH_HTTP_URL"
+	pushRequestTimeoutEnv       = "PUSH_REQUEST_TIMEOUT"
+	pushGRPCAddrEnv             = "PUSH_GRPC_ADDR"
+	pushTransportEnv            = "PUSH_TRANSPORT"
+	positionStreamBufferSizeEnv = "POSITION_STREAM_BUFFER_SIZE"
 )
 
 type PushTransport string
@@ -57,11 +58,12 @@ type Config struct {
 }
 
 type PositionConfig struct {
-	CheckInterval time.Duration
-	StaleAfter    time.Duration
-	ScanBatchSize int32
-	Workers       int32
-	QueueSize     int32
+	CheckInterval    time.Duration
+	StaleAfter       time.Duration
+	ScanBatchSize    int32
+	Workers          int32
+	QueueSize        int32
+	StreamBufferSize int32
 }
 
 type PushConfig struct {
@@ -199,6 +201,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.Push, err = loadPushConfig()
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg.Position.StreamBufferSize, err = requiredInt32(positionStreamBufferSizeEnv, 1)
 	if err != nil {
 		return Config{}, err
 	}

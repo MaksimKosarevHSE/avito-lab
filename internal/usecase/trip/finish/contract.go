@@ -23,3 +23,7 @@ type TxManager interface {
 type TripMetrics interface {
 	TripCompleted(ctx context.Context)
 }
+
+type positionBroker interface {
+	FinishTrip(tripID uuid.UUID)
+}

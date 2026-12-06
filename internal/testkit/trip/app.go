@@ -11,6 +11,7 @@ import (
 	tripcreate "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/create"
 	tripfinish "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/finish"
 	tripget "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/get"
+	"github.com/google/uuid"
 )
 
 const idempotencyTTL = 24 * time.Hour
@@ -34,7 +35,11 @@ func NewApp(t testing.TB) *App {
 		Postgres:      postgres,
 		Repository:    repository,
 		CreateService: tripcreate.NewService(postgres.TxManager, repository, idempotencyTTL),
-		FinishService: tripfinish.NewService(postgres.TxManager, repository),
+		FinishService: tripfinish.NewService(postgres.TxManager, repository, &noopBroker{}),
 		GetService:    tripget.NewService(repository),
 	}
 }
+
+type noopBroker struct{}
+
+func (n *noopBroker) FinishTrip(tripID uuid.UUID) {}

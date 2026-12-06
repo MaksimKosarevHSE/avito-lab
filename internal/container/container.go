@@ -44,6 +44,7 @@ import (
 	posmetrics "github.com/MaksimKosarevHSE/avito-lab/internal/infra/telemetry/position"
 	posrepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/position"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
+	pubsubbroker "github.com/MaksimKosarevHSE/avito-lab/internal/stream/position"
 	createpos "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/position/create"
 	getpos "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/position/get"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/create"
@@ -227,11 +228,15 @@ func New(
 		positionTracer,
 	)
 
+	pubSubBroker := pubsubbroker.NewSimplePubSubBroker(int(cfg.Position.StreamBufferSize))
+
 	createPosService := createpos.NewService(positionRepository,
 		repository,
 		txManager,
 		positionQueue,
 		positionMetrics,
+		pubSubBroker,
+		logger,
 	)
 
 	getPosService := getpos.NewService(positionRepository, repository)
@@ -246,6 +251,7 @@ func New(
 	finishService := finish.NewService(
 		txManager,
 		repository,
+		pubSubBroker,
 		finish.WithObservability(logger, tripMetrics),
 	)
 
@@ -289,7 +295,7 @@ func New(
 	finishTripGRPCHandler := finishgrpc.New(finishService)
 	addPositionGRPCHandler := addpositiongrpc.New(createPosService)
 	listPositionsGRPCHandler := listpositionsgrpc.New(getPosService)
-	watchPositionsGRPCHandler := watchpositionsgrpc.New()
+	watchPositionsGRPCHandler := watchpositionsgrpc.New(pubSubBroker)
 
 	tripGRPCServer := tripgrpc.New(
 		createTripGRPCHandler,
