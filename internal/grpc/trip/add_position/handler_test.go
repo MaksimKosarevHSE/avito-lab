@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
+	domaintrip "github.com/MaksimKosarevHSE/avito-lab/internal/domain/trip"
 	tripv1 "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1"
 	grpcaddposition "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/add_position"
 	createuc "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/position/create"
@@ -67,4 +68,42 @@ func TestHandler_AddPosition_RequiresTimestamp(t *testing.T) {
 	})
 
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+func TestHandler_AddPosition_MapsServiceErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		serviceErr   error
+		expectedCode codes.Code
+	}{
+		{name: "invalid position", serviceErr: position.ErrInvalidPosition, expectedCode: codes.InvalidArgument},
+		{name: "trip not found", serviceErr: domaintrip.ErrTripNotFound, expectedCode: codes.NotFound},
+		{name: "trip completed", serviceErr: domaintrip.ErrTripCompleted, expectedCode: codes.FailedPrecondition},
+		{name: "internal error", serviceErr: assert.AnError, expectedCode: codes.Internal},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			controller := gomock.NewController(t)
+			service := NewMockpositionCreator(controller)
+			handler := grpcaddposition.New(service)
+			tripID := uuid.New()
+
+			service.EXPECT().Create(gomock.Any(), gomock.Any()).Return(position.Position{}, tt.serviceErr)
+
+			_, err := handler.AddPosition(context.Background(), &tripv1.AddPositionRequest{
+				TripId: tripID.String(),
+				Coordinates: &tripv1.Coordinates{
+					Latitude: 55.75,
+				},
+				RecordedAt: timestamppb.Now(),
+			})
+
+			assert.Equal(t, tt.expectedCode, status.Code(err))
+		})
+	}
 }

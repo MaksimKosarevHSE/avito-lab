@@ -231,12 +231,16 @@ HTTP-запросы и сканер, затем воркеры дорабаты�
 JSON-логи пишет в stdout. У каждой записи есть `service`, `trace_id` и
 `span_id`, поэтому запрос можно связать с трейсом в Jaeger.
 
-Путь одного запроса выглядит так:
+HTTP и gRPC извлекают входящий W3C TraceContext и продолжают родительский trace.
+Исходящий gRPC-вызов Push Service записывает тот же контекст в metadata, поэтому
+серверный и клиентский span видны в Jaeger как одна цепочка.
 
 ```text
-клиент → HTTP middleware → handler → usecase → repository → PostgreSQL
-             │                                      │
-             └──────── общий context и trace ───────┘
+HTTP-клиент ──traceparent──→ HTTP middleware ─┐
+                                             ├─→ handler → usecase → repository → PostgreSQL
+gRPC-клиент ─traceparent──→ gRPC server span ─┘
+
+worker span → Push gRPC client span ──traceparent──→ Push Service
 ```
 
 Для фонового опроса экспортируются размер очереди, число занятых воркеров,

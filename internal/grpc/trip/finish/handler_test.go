@@ -54,3 +54,36 @@ func TestHandler_FinishTrip_RejectsInvalidID(t *testing.T) {
 
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 }
+
+func TestHandler_FinishTrip_MapsServiceErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		serviceErr   error
+		expectedCode codes.Code
+	}{
+		{name: "trip not found", serviceErr: domaintrip.ErrTripNotFound, expectedCode: codes.NotFound},
+		{name: "trip completed", serviceErr: domaintrip.ErrTripCompleted, expectedCode: codes.FailedPrecondition},
+		{name: "internal error", serviceErr: assert.AnError, expectedCode: codes.Internal},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			controller := gomock.NewController(t)
+			service := NewMocktripFinisher(controller)
+			handler := grpcfinish.New(service)
+			tripID := uuid.New()
+
+			service.EXPECT().Finish(gomock.Any(), tripID).Return(domaintrip.Trip{}, tt.serviceErr)
+
+			_, err := handler.FinishTrip(context.Background(), &tripv1.FinishTripRequest{
+				TripId: tripID.String(),
+			})
+
+			assert.Equal(t, tt.expectedCode, status.Code(err))
+		})
+	}
+}

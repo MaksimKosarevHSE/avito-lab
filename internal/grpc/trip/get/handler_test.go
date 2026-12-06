@@ -55,3 +55,35 @@ func TestHandler_GetTrip_RejectsInvalidID(t *testing.T) {
 
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 }
+
+func TestHandler_GetTrip_MapsServiceErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		serviceErr   error
+		expectedCode codes.Code
+	}{
+		{name: "trip not found", serviceErr: domaintrip.ErrTripNotFound, expectedCode: codes.NotFound},
+		{name: "internal error", serviceErr: assert.AnError, expectedCode: codes.Internal},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			controller := gomock.NewController(t)
+			service := NewMocktripGetter(controller)
+			handler := grpcget.New(service)
+			tripID := uuid.New()
+
+			service.EXPECT().Get(gomock.Any(), tripID).Return(domaintrip.Trip{}, tt.serviceErr)
+
+			_, err := handler.GetTrip(context.Background(), &tripv1.GetTripRequest{
+				TripId: tripID.String(),
+			})
+
+			assert.Equal(t, tt.expectedCode, status.Code(err))
+		})
+	}
+}

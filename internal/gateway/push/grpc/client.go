@@ -8,8 +8,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -30,9 +34,18 @@ func NewPushGRPCClient(
 	address string,
 	requestTimeout time.Duration,
 	meter metric.Meter,
+	tracerProvider trace.TracerProvider,
 	logger *slog.Logger,
 ) (*PushGRPCClient, error) {
-	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	connection, err := grpc.NewClient(
+		address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler(
+			otelgrpc.WithTracerProvider(tracerProvider),
+			otelgrpc.WithMeterProvider(metricnoop.NewMeterProvider()),
+			otelgrpc.WithPropagators(otel.GetTextMapPropagator()),
+		)),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("create push gRPC connection: %w", err)
 	}
@@ -96,10 +109,10 @@ func (c *PushGRPCClient) PushPosition(ctx context.Context, tripID, driverID uuid
 		c.logger.WarnContext(ctx, "push service resource exhausted", "grpc_code", code.String())
 	}
 
-	switch {
-	case codes.Internal == code:
+	switch code {
+	case codes.Internal, codes.Unavailable:
 		return fmt.Errorf("%w: status code %d", ErrServiceUnavailable, code)
-	case codes.InvalidArgument == code:
+	case codes.InvalidArgument:
 		return fmt.Errorf("%w: status code %d", ErrRequestError, code)
 	default:
 		return fmt.Errorf("%w: status code %d", ErrUnexpectedResponse, code)

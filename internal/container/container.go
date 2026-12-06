@@ -10,7 +10,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
@@ -211,6 +214,7 @@ func New(
 			cfg.Push.GRPCAddr,
 			cfg.Push.RequestTimeout,
 			providers.Metrics.Meter(serviceName+"/push-client"),
+			providers.Traces,
 			logger,
 		)
 		if err != nil {
@@ -312,14 +316,19 @@ func New(
 		return nil, err
 	}
 	grpcServer := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler(
+			otelgrpc.WithTracerProvider(providers.Traces),
+			otelgrpc.WithMeterProvider(metricnoop.NewMeterProvider()),
+			otelgrpc.WithPropagators(otel.GetTextMapPropagator()),
+		)),
 		grpc.ChainUnaryInterceptor(
-			interceptors.Tracing(providers.Traces),
+			interceptors.Tracing(),
 			interceptors.Logging(logger),
 			grpcMetrics.UnaryInterceptor(),
 			interceptors.Recovery(logger),
 		),
 		grpc.ChainStreamInterceptor(
-			interceptors.StreamTracing(providers.Traces),
+			interceptors.StreamTracing(),
 			interceptors.StreamLogging(logger),
 			grpcMetrics.StreamInterceptor(),
 			interceptors.StreamRecovery(logger),

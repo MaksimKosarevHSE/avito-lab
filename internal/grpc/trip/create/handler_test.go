@@ -85,3 +85,42 @@ func TestHandler_CreateTrip_ValidatesRequest(t *testing.T) {
 
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 }
+
+func TestHandler_CreateTrip_MapsServiceErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		serviceErr   error
+		expectedCode codes.Code
+	}{
+		{name: "driver is busy", serviceErr: domaintrip.ErrDriverBusy, expectedCode: codes.AlreadyExists},
+		{name: "internal error", serviceErr: assert.AnError, expectedCode: codes.Internal},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			controller := gomock.NewController(t)
+			service := NewMocktripCreator(controller)
+			handler := grpccreate.New(service)
+
+			service.EXPECT().Create(gomock.Any(), gomock.Any()).Return(createuc.CreateResult{}, tt.serviceErr)
+
+			_, err := handler.CreateTrip(context.Background(), &tripv1.CreateTripRequest{
+				UserId:   uuid.NewString(),
+				DriverId: uuid.NewString(),
+				StartPoint: &tripv1.Coordinates{
+					Latitude: 55.75,
+				},
+				EndPoint: &tripv1.Coordinates{
+					Latitude: 55.80,
+				},
+				Price: 1000,
+			})
+
+			assert.Equal(t, tt.expectedCode, status.Code(err))
+		})
+	}
+}

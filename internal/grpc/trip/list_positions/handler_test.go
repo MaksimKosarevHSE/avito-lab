@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
+	domaintrip "github.com/MaksimKosarevHSE/avito-lab/internal/domain/trip"
 	tripv1 "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1"
 	grpclistpositions "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/list_positions"
 )
@@ -58,4 +59,36 @@ func TestHandler_ListPositions_ValidatesRange(t *testing.T) {
 	})
 
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+func TestHandler_ListPositions_MapsServiceErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		serviceErr   error
+		expectedCode codes.Code
+	}{
+		{name: "trip not found", serviceErr: domaintrip.ErrTripNotFound, expectedCode: codes.NotFound},
+		{name: "internal error", serviceErr: assert.AnError, expectedCode: codes.Internal},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			controller := gomock.NewController(t)
+			service := NewMockpositionGetter(controller)
+			handler := grpclistpositions.New(service)
+			tripID := uuid.New()
+
+			service.EXPECT().GetList(gomock.Any(), tripID).Return(nil, tt.serviceErr)
+
+			_, err := handler.ListPositions(context.Background(), &tripv1.ListPositionsRequest{
+				TripId: tripID.String(),
+			})
+
+			assert.Equal(t, tt.expectedCode, status.Code(err))
+		})
+	}
 }

@@ -10,20 +10,13 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func Tracing(provider trace.TracerProvider) grpc.UnaryServerInterceptor {
-	tracer := provider.Tracer("trip-service/grpc")
-
+func Tracing() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
-		ctx, span := tracer.Start(
-			ctx,
-			info.FullMethod,
-			trace.WithSpanKind(trace.SpanKindServer),
-			trace.WithAttributes(
-				attribute.String("rpc.system", "grpc"),
-				attribute.String("rpc.method", info.FullMethod),
-			),
+		span := trace.SpanFromContext(ctx)
+		span.SetAttributes(
+			attribute.String("rpc.system", "grpc"),
+			attribute.String("rpc.method", info.FullMethod),
 		)
-		defer span.End()
 
 		response, err := handler(ctx, req)
 		if err != nil {
@@ -34,25 +27,15 @@ func Tracing(provider trace.TracerProvider) grpc.UnaryServerInterceptor {
 	}
 }
 
-func StreamTracing(provider trace.TracerProvider) grpc.StreamServerInterceptor {
-	tracer := provider.Tracer("trip-service/grpc")
-
+func StreamTracing() grpc.StreamServerInterceptor {
 	return func(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		ctx, span := tracer.Start(
-			stream.Context(),
-			info.FullMethod,
-			trace.WithSpanKind(trace.SpanKindServer),
-			trace.WithAttributes(
-				attribute.String("rpc.system", "grpc"),
-				attribute.String("rpc.method", info.FullMethod),
-			),
+		span := trace.SpanFromContext(stream.Context())
+		span.SetAttributes(
+			attribute.String("rpc.system", "grpc"),
+			attribute.String("rpc.method", info.FullMethod),
 		)
-		defer span.End()
 
-		err := handler(service, &serverStreamWithContext{
-			ServerStream: stream,
-			ctx:          ctx,
-		})
+		err := handler(service, stream)
 		if err != nil {
 			span.RecordError(err)
 			span.SetStatus(otelcodes.Error, status.Code(err).String())
@@ -60,13 +43,4 @@ func StreamTracing(provider trace.TracerProvider) grpc.StreamServerInterceptor {
 
 		return err
 	}
-}
-
-type serverStreamWithContext struct {
-	grpc.ServerStream
-	ctx context.Context
-}
-
-func (s *serverStreamWithContext) Context() context.Context {
-	return s.ctx
 }
