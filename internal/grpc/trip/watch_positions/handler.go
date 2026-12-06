@@ -5,6 +5,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	domaintrip "github.com/MaksimKosarevHSE/avito-lab/internal/domain/trip"
 	tripv1 "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/grpc/common"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/grpc/domainerror"
@@ -12,12 +13,14 @@ import (
 )
 
 type Handler struct {
-	broker PubSubBroker
+	broker      PubSubBroker
+	tripService tripGetter
 }
 
-func New(broker PubSubBroker) *Handler {
+func New(broker PubSubBroker, tripService tripGetter) *Handler {
 	return &Handler{
-		broker: broker,
+		broker:      broker,
+		tripService: tripService,
 	}
 }
 
@@ -35,6 +38,14 @@ func (h *Handler) WatchTripPositions(
 		return status.Error(codes.Unavailable, "server is unavailable")
 	}
 	defer subscription.Cancel()
+
+	currentTrip, err := h.tripService.Get(stream.Context(), tripID)
+	if err != nil {
+		return domainerror.ToProtoError(err)
+	}
+	if currentTrip.Status != domaintrip.StatusActive {
+		return domainerror.ToProtoError(domaintrip.ErrTripCompleted)
+	}
 
 	for {
 		select {

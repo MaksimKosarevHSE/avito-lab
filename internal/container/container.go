@@ -296,7 +296,7 @@ func New(
 	finishTripGRPCHandler := finishgrpc.New(finishService)
 	addPositionGRPCHandler := addpositiongrpc.New(createPosService)
 	listPositionsGRPCHandler := listpositionsgrpc.New(getPosService)
-	watchPositionsGRPCHandler := watchpositionsgrpc.New(pubSubBroker)
+	watchPositionsGRPCHandler := watchpositionsgrpc.New(pubSubBroker, getService)
 
 	tripGRPCServer := tripgrpc.New(
 		createTripGRPCHandler,
