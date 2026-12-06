@@ -33,3 +33,27 @@ func Logging(logger *slog.Logger) grpc.UnaryServerInterceptor {
 		return response, err
 	}
 }
+
+func StreamLogging(logger *slog.Logger) grpc.StreamServerInterceptor {
+	return func(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		startedAt := time.Now()
+		logger.InfoContext(stream.Context(), "start handle gRPC stream", "method", info.FullMethod)
+
+		err := handler(service, stream)
+
+		code := status.Code(err)
+		args := []any{
+			"method", info.FullMethod,
+			"code", code,
+			"duration_ms", time.Since(startedAt).Milliseconds(),
+		}
+
+		if code == codes.Internal || code == codes.Unknown {
+			logger.ErrorContext(stream.Context(), "gRPC stream handled", args...)
+		} else {
+			logger.InfoContext(stream.Context(), "gRPC stream handled", args...)
+		}
+
+		return err
+	}
+}

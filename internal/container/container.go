@@ -318,6 +318,12 @@ func New(
 			grpcMetrics.UnaryInterceptor(),
 			interceptors.Recovery(logger),
 		),
+		grpc.ChainStreamInterceptor(
+			interceptors.StreamTracing(providers.Traces),
+			interceptors.StreamLogging(logger),
+			grpcMetrics.StreamInterceptor(),
+			interceptors.StreamRecovery(logger),
+		),
 	)
 
 	tripv1.RegisterTripServiceServer(grpcServer, tripGRPCServer)

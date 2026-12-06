@@ -30,7 +30,8 @@ make run
 `tripgoctl cluster start` достаточно выполнить один раз. Команда
 `tripgoctl environment start` поднимает PostgreSQL и observability-окружение,
 а `tripgoctl connect` держит локальные port-forward и выводит адреса Grafana и
-Jaeger. По умолчанию сервис доступен на `localhost:8080`.
+Jaeger. По умолчанию HTTP API доступен на `localhost:8080`, gRPC API — на
+`localhost:9091`.
 
 Проверка состояния:
 
@@ -53,6 +54,55 @@ curl -i http://localhost:8080/ready
 | `GET` | `/api/v1/trips/{tripId}/positions` | получить маршрут поездки |
 | `GET` | `/health` | liveness probe |
 | `GET` | `/ready` | readiness probe |
+
+## gRPC API
+
+| RPC | Тип | Назначение |
+|---|---|---|
+| `CreateTrip` | unary | создать поездку |
+| `GetTrip` | unary | получить поездку |
+| `FinishTrip` | unary | завершить поездку |
+| `AddPosition` | unary | сохранить координату |
+| `ListPositions` | unary | получить маршрут поездки |
+| `WatchTripPositions` | server-streaming | получать новые координаты поездки |
+
+На сервере включены gRPC health check и reflection. Посмотреть доступные сервисы
+и проверить состояние можно через `grpcurl`:
+
+```bash
+grpcurl -plaintext localhost:9091 list
+grpcurl -plaintext \
+  -d '{"service":""}' \
+  localhost:9091 grpc.health.v1.Health/Check
+```
+
+Доменные ошибки преобразуются в gRPC-коды в одном месте:
+
+| Ошибка | gRPC-код |
+|---|---|
+| ошибка валидации | `INVALID_ARGUMENT` |
+| поездка не найдена | `NOT_FOUND` |
+| поездка завершена | `FAILED_PRECONDITION` |
+| водитель уже занят | `ALREADY_EXISTS` |
+| остальные ошибки | `INTERNAL` |
+
+### Стриминг координат
+
+`WatchTripPositions` подписывает клиента на новые координаты активной поездки.
+Ранее сохранённые точки в поток не отправляются — их возвращает
+`ListPositions`.
+
+```bash
+grpcurl -plaintext \
+  -d '{"trip_id":"<TRIP_ID>"}' \
+  localhost:9091 tripgo.trip.v1.TripService/WatchTripPositions
+```
+
+У каждого подписчика отдельный буфер размером
+`POSITION_STREAM_BUFFER_SIZE`. Медленный подписчик не блокирует остальных: при
+переполнении его поток закрывается с `RESOURCE_EXHAUSTED`. После завершения
+поездки поток закрывается штатно. При остановке сервиса открытые потоки
+закрываются с `UNAVAILABLE`, чтобы клиент мог переподключиться.
 
 ## Команды
 
@@ -82,10 +132,11 @@ make test-integration
 | Группа | Переменные |
 |---|---|
 | HTTP | `HTTP_ADDR`, `HTTP_READ_TIMEOUT`, `HTTP_READ_HEADER_TIMEOUT`, `HTTP_WRITE_TIMEOUT`, `HTTP_IDLE_TIMEOUT` |
+| gRPC | `GRPC_ADDR` |
 | Приложение | `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_CLEANUP_INTERVAL` |
 | PostgreSQL | `DATABASE_URL`, `DATABASE_MAX_CONNS`, `DATABASE_MIN_CONNS`, `DATABASE_MAX_CONN_LIFETIME`, `DATABASE_CONNECT_TIMEOUT`, `DATABASE_QUERY_TIMEOUT` |
-| Опрос координат | `POSITION_CHECK_INTERVAL`, `POSITION_STALE_AFTER`, `POSITION_SCAN_BATCH_SIZE`, `POSITION_WORKERS`, `POSITION_QUEUE_SIZE` |
-| Push Service | `PUSH_HTTP_URL`, `PUSH_REQUEST_TIMEOUT` |
+| Координаты | `POSITION_CHECK_INTERVAL`, `POSITION_STALE_AFTER`, `POSITION_SCAN_BATCH_SIZE`, `POSITION_WORKERS`, `POSITION_QUEUE_SIZE`, `POSITION_STREAM_BUFFER_SIZE` |
+| Push Service | `PUSH_TRANSPORT`, `PUSH_HTTP_URL`, `PUSH_GRPC_ADDR`, `PUSH_REQUEST_TIMEOUT` |
 | OpenTelemetry | `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER`, `OTEL_METRIC_EXPORT_INTERVAL` |
 
 ## Архитектура
@@ -95,6 +146,8 @@ make test-integration
 ```text
 cmd/trip-service → container
                        ├── HTTP → usecase → domain
+                       ├── gRPC → usecase → domain
+                       ├── stream/position ← usecase
                        ├── worker/positions → gateway/push
                        └── repository/postgres → infra/postgres
 ```
@@ -105,8 +158,11 @@ cmd/trip-service → container
   пакеты отвечают за операции с поездками и координатами.
 - `internal/http/<resource>/<action>` разбирает HTTP-запросы, преобразует DTO и
   вызывает только usecase-слой.
+- `internal/grpc/trip/<method>` преобразует protobuf-сообщения и вызывает те же
+  usecase, что и HTTP. `internal/stream/position` рассылает новые координаты
+  открытым gRPC-потокам.
 - `internal/worker/positions` содержит сканер, приоритетную очередь и пул
-  воркеров. HTTP-клиент Push Service находится отдельно в
+  воркеров. Клиенты Push Service находятся отдельно в
   `internal/gateway/push`.
 - `internal/repository/postgres` содержит репозитории поездок и координат, а
   `internal/infra/postgres` отвечает за пул соединений, транзакции и
@@ -141,8 +197,9 @@ PostgreSQL → сканер → приоритетная очередь → work
 Очередь ограничена `POSITION_QUEUE_SIZE` и не допускает две задачи для одной
 поездки. Воркеры в количестве `POSITION_WORKERS` забирают самые старые задачи и
 отправляют в Push Service команду `REQUEST_POSITION`. Каждый запрос ограничен
-`PUSH_REQUEST_TIMEOUT`. Ошибка Push Service записывается в лог и метрики, но не
-останавливает воркер.
+`PUSH_REQUEST_TIMEOUT`. Транспорт выбирается через `PUSH_TRANSPORT`: gRPC-клиент
+переиспользует одно соединение, HTTP оставлен как альтернативная реализация.
+Ошибка Push Service записывается в лог и метрики, но не останавливает воркер.
 
 При заполнении очереди новая задача сравнивается с самой свежей в очереди. Если
 новая поездка молчит дольше, она занимает её место; иначе новая задача
@@ -153,7 +210,7 @@ PostgreSQL → сканер → приоритетная очередь → work
 Когда приходит новая координата, ещё не начатая задача удаляется из очереди и
 Push-запрос по ней не отправляется. При остановке сервиса сначала прекращаются
 HTTP-запросы и сканер, затем воркеры дорабатывают очередь в пределах общего
-`SHUTDOWN_TIMEOUT`. После этого закрываются HTTP-клиент и пул PostgreSQL.
+`SHUTDOWN_TIMEOUT`. После этого закрываются Push-клиент и пул PostgreSQL.
 
 | Переменная | Значение по умолчанию | Назначение |
 |---|---:|---|
@@ -162,7 +219,10 @@ HTTP-запросы и сканер, затем воркеры дорабаты�
 | `POSITION_SCAN_BATCH_SIZE` | `100` | размер одной порции выборки из PostgreSQL |
 | `POSITION_WORKERS` | `4` | количество Push-воркеров |
 | `POSITION_QUEUE_SIZE` | `100` | максимальное число задач в очереди |
+| `POSITION_STREAM_BUFFER_SIZE` | `256` | буфер координат одного gRPC-подписчика |
+| `PUSH_TRANSPORT` | `grpc` | транспорт Push Service: `grpc` или `http` |
 | `PUSH_HTTP_URL` | задаётся окружением | адрес Push Service |
+| `PUSH_GRPC_ADDR` | задаётся окружением | адрес gRPC Push Service |
 | `PUSH_REQUEST_TIMEOUT` | `1s` | таймаут одного Push-запроса |
 
 ## Обсервабилити

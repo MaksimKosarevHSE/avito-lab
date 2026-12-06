@@ -63,3 +63,22 @@ func (m *GRPCMetrics) UnaryInterceptor() grpc.UnaryServerInterceptor {
 		return response, err
 	}
 }
+
+func (m *GRPCMetrics) StreamInterceptor() grpc.StreamServerInterceptor {
+	return func(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		startedAt := time.Now()
+
+		err := handler(service, stream)
+
+		m.duration.Record(
+			stream.Context(),
+			time.Since(startedAt).Seconds(),
+			metric.WithAttributes(
+				attribute.String("rpc.method", info.FullMethod),
+				attribute.String("rpc.grpc.status_code", status.Code(err).String()),
+			),
+		)
+
+		return err
+	}
+}
