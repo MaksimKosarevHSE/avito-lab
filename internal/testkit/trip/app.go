@@ -6,12 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	triprepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/testkit"
 	tripcreate "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/create"
 	tripfinish "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/finish"
 	tripget "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/get"
-	"github.com/google/uuid"
 )
 
 const idempotencyTTL = 24 * time.Hour

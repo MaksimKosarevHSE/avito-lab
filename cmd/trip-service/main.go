@@ -104,6 +104,8 @@ func run() error {
 	)
 	defer cancelShutdown()
 
+	cont.ClosePositionStreams()
+
 	if err := cont.HTTPServer.Shutdown(shutdownCtx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("graceful HTTP shutdown: %w", err))
 		if closeErr := cont.HTTPServer.Close(); closeErr != nil {
@@ -145,7 +147,21 @@ func run() error {
 	}
 	cancelWorkers()
 
-	cont.GRPCServer.GracefulStop()
+	grpcStopDone := make(chan struct{})
+	go func() {
+		defer close(grpcStopDone)
+		cont.GRPCServer.GracefulStop()
+	}()
+	select {
+	case <-grpcStopDone:
+	case <-shutdownCtx.Done():
+		shutdownErr = errors.Join(
+			shutdownErr,
+			fmt.Errorf("graceful gRPC shutdown: %w", shutdownCtx.Err()),
+		)
+		cont.GRPCServer.Stop()
+		<-grpcStopDone
+	}
 
 	<-httpServeDone
 	<-grpcServeDone

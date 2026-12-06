@@ -96,6 +96,7 @@ type noopPositionBroker struct{}
 func (noopPositionBroker) Publish(position.Position) error {
 	return nil
 }
+
 func TestServiceSuite(t *testing.T) {
 	suite.Run(t, new(ServiceSuite))
 }

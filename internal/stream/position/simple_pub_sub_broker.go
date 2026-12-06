@@ -3,83 +3,87 @@ package position
 import (
 	"sync"
 
-	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
-	watchpositions "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/watch_positions"
 	"github.com/google/uuid"
+
+	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
 )
 
 type SimplePubSubBroker struct {
 	mu            sync.Mutex
 	bufferSize    int
-	subscriptions map[uuid.UUID]map[*sub]struct{} // tripID -> Subs
-	close         bool
+	subscriptions map[uuid.UUID]map[*subscription]struct{}
+	closed        bool
 }
 
-type sub struct {
+type subscription struct {
 	positions chan position.Position
 	tripID    uuid.UUID
 	broker    *SimplePubSubBroker
 	err       error
+	closed    bool
 }
 
-func (s *sub) Positions() <-chan position.Position {
+func (s *subscription) Positions() <-chan position.Position {
 	return s.positions
 }
 
-func (s *sub) Cancel() {
+func (s *subscription) Cancel() {
 	s.broker.cancel(s)
 }
 
-func (s *sub) Err() error {
+func (s *subscription) Err() error {
+	s.broker.mu.Lock()
+	defer s.broker.mu.Unlock()
+
 	return s.err
 }
 
-func NewSimplePubSubBroker(
-	bufferSize int,
-) *SimplePubSubBroker {
+func NewSimplePubSubBroker(bufferSize int) *SimplePubSubBroker {
 	return &SimplePubSubBroker{
-		mu:            sync.Mutex{},
 		bufferSize:    bufferSize,
-		subscriptions: make(map[uuid.UUID]map[*sub]struct{}),
-		close:         false,
+		subscriptions: make(map[uuid.UUID]map[*subscription]struct{}),
 	}
 }
 
-func (b *SimplePubSubBroker) Subscribe(tripID uuid.UUID) (watchpositions.Subscription, error) {
+func (b *SimplePubSubBroker) Subscribe(tripID uuid.UUID) (Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.close {
-		return nil, watchpositions.ErrBrokerClosed
+
+	if b.closed {
+		return nil, ErrBrokerClosed
 	}
 
-	newSub := &sub{
+	newSubscription := &subscription{
 		positions: make(chan position.Position, b.bufferSize),
-		broker:    b,
 		tripID:    tripID,
+		broker:    b,
 	}
-	if b.subscriptions[tripID] == nil {
-		b.subscriptions[tripID] = make(map[*sub]struct{})
+	subscriptions := b.subscriptions[tripID]
+	if subscriptions == nil {
+		subscriptions = make(map[*subscription]struct{})
+		b.subscriptions[tripID] = subscriptions
 	}
-	b.subscriptions[tripID][newSub] = struct{}{}
-	return newSub, nil
+	subscriptions[newSubscription] = struct{}{}
+
+	return newSubscription, nil
 }
 
-func (b *SimplePubSubBroker) Publish(position position.Position) error {
+func (b *SimplePubSubBroker) Publish(value position.Position) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.close {
-		return watchpositions.ErrBrokerClosed
+
+	if b.closed {
+		return ErrBrokerClosed
 	}
-	for sub := range b.subscriptions[position.TripID] {
-		channel := sub.positions
-		if len(channel) < b.bufferSize {
-			channel <- position
-		} else {
-			sub.err = watchpositions.ErrBufferOverflow
-			close(channel)
-			b.free(sub)
+
+	for subscription := range b.subscriptions[value.TripID] {
+		select {
+		case subscription.positions <- value:
+		default:
+			b.closeSubscriptionLocked(subscription, ErrBufferOverflow)
 		}
 	}
+
 	return nil
 }
 
@@ -87,43 +91,47 @@ func (b *SimplePubSubBroker) FinishTrip(tripID uuid.UUID) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	for sub := range b.subscriptions[tripID] {
-		sub.err = watchpositions.ErrTripFinished
-		close(sub.positions)
-		b.free(sub)
+	for subscription := range b.subscriptions[tripID] {
+		b.closeSubscriptionLocked(subscription, nil)
 	}
-	delete(b.subscriptions, tripID)
 }
 
-func (b *SimplePubSubBroker) cancel(sub *sub) {
+func (b *SimplePubSubBroker) cancel(subscription *subscription) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	close(sub.positions)
-	b.free(sub)
+
+	b.closeSubscriptionLocked(subscription, nil)
 }
 
-func (b *SimplePubSubBroker) free(sub *sub) {
-	delete(b.subscriptions[sub.tripID], sub)
-	if len(b.subscriptions[sub.tripID]) == 0 {
-		delete(b.subscriptions, sub.tripID)
+func (b *SimplePubSubBroker) closeSubscriptionLocked(subscription *subscription, err error) {
+	if subscription.closed {
+		return
 	}
+
+	subscription.closed = true
+	subscription.err = err
+
+	subscriptions := b.subscriptions[subscription.tripID]
+	delete(subscriptions, subscription)
+	if len(subscriptions) == 0 {
+		delete(b.subscriptions, subscription.tripID)
+	}
+
+	close(subscription.positions)
 }
 
 func (b *SimplePubSubBroker) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.close {
+
+	if b.closed {
 		return
 	}
 
-	b.close = true
+	b.closed = true
 	for _, subscriptions := range b.subscriptions {
 		for subscription := range subscriptions {
-			close(subscription.positions)
-			if subscription.err == nil {
-				subscription.err = watchpositions.ErrBrokerClosed
-			}
+			b.closeSubscriptionLocked(subscription, ErrBrokerClosed)
 		}
 	}
-	clear(b.subscriptions)
 }

@@ -74,6 +74,7 @@ type Container struct {
 
 	pool               *pgxpool.Pool
 	positionPushClient positionPushClient
+	positionBroker     *pubsubbroker.SimplePubSubBroker
 	telemetry          *telemetry.Providers
 }
 
@@ -341,14 +342,25 @@ func New(
 		Logger:             logger,
 		pool:               pool,
 		positionPushClient: positionPusher,
+		positionBroker:     pubSubBroker,
 		telemetry:          providers,
 	}, nil
+}
+
+func (c *Container) ClosePositionStreams() {
+	if c == nil || c.positionBroker == nil {
+		return
+	}
+
+	c.positionBroker.Close()
 }
 
 func (c *Container) Close(ctx context.Context) error {
 	if c == nil {
 		return nil
 	}
+
+	c.ClosePositionStreams()
 
 	var result error
 	err := c.positionPushClient.Close()
