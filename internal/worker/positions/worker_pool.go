@@ -2,7 +2,9 @@ package positions
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -25,6 +27,7 @@ type PositionPusher interface {
 type WorkerPool struct {
 	workersCount    int32
 	tripSupplier    TripSupplier
+	pushChecker     PositionPushChecker
 	positionPusher  PositionPusher
 	logger          *slog.Logger
 	positionMetrics WorkerPositionMetrics
@@ -33,6 +36,7 @@ type WorkerPool struct {
 
 func NewWorkerPool(workersCount int32,
 	tripSupplier TripSupplier,
+	pushChecker PositionPushChecker,
 	positionPusher PositionPusher,
 	logger *slog.Logger,
 	workerPositionMetrics WorkerPositionMetrics,
@@ -41,6 +45,7 @@ func NewWorkerPool(workersCount int32,
 	return &WorkerPool{
 		workersCount:    workersCount,
 		tripSupplier:    tripSupplier,
+		pushChecker:     pushChecker,
 		positionPusher:  positionPusher,
 		logger:          logger.With("component", "position-worker-pool"),
 		positionMetrics: workerPositionMetrics,
@@ -110,17 +115,30 @@ func (wp *WorkerPool) pushPosition(ctx context.Context, trip SelectedTrip) {
 	defer wp.positionMetrics.DecrementActiveWorkers()
 	defer wp.tripSupplier.Complete(trip.TripID)
 
+	pushRequired, err := wp.pushChecker.IsPositionPushRequired(ctx, trip.TripID, trip.LastTrackedAt)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "check position push failed")
+		wp.logger.ErrorContext(ctx, "check position push", "trip_id", trip.TripID, "error", err)
+		return
+	}
+	if !pushRequired {
+		return
+	}
+
 	reqResult := PositionRequestResultSuccess
 
 	startedAt := time.Now()
-	err := wp.positionPusher.PushPosition(ctx, trip.TripID, trip.DriverID)
+	err, panicked := wp.callPositionPusher(ctx, trip)
 	duration := time.Since(startedAt)
 
 	if err != nil {
 		reqResult = PositionRequestResultError
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "push position failed")
-		wp.logger.WarnContext(ctx, "push position failed", "trip_id", trip.TripID, "error", err)
+		if !panicked {
+			wp.logger.WarnContext(ctx, "push position failed", "trip_id", trip.TripID, "error", err)
+		}
 	}
 	span.SetAttributes(attribute.String("tripgo.position_request.result", string(reqResult)))
 
@@ -128,4 +146,22 @@ func (wp *WorkerPool) pushPosition(ctx context.Context, trip SelectedTrip) {
 		ctx, reqResult,
 		duration,
 	)
+}
+
+func (wp *WorkerPool) callPositionPusher(ctx context.Context, trip SelectedTrip) (err error, panicked bool) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("push position panic: %v", recovered)
+			panicked = true
+			wp.logger.ErrorContext(
+				ctx,
+				"push position panic",
+				"trip_id", trip.TripID,
+				"panic", recovered,
+				"stack", string(debug.Stack()),
+			)
+		}
+	}()
+
+	return wp.positionPusher.PushPosition(ctx, trip.TripID, trip.DriverID), false
 }

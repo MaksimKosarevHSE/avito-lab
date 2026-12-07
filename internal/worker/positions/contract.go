@@ -60,3 +60,7 @@ type WorkerPositionMetrics interface {
 	DecrementActiveWorkers()
 	AddPositionRequestResult(ctx context.Context, result PositionRequestResult, duration time.Duration)
 }
+
+type PositionPushChecker interface {
+	IsPositionPushRequired(ctx context.Context, tripID uuid.UUID, lastTrackedAt time.Time) (bool, error)
+}

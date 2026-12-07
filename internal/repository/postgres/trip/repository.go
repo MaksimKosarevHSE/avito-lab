@@ -18,4 +18,7 @@ func New(db database) *Repository {
 	}
 }
 
-var _ positions.TripBatchSelector = (*Repository)(nil)
+var (
+	_ positions.TripBatchSelector   = (*Repository)(nil)
+	_ positions.PositionPushChecker = (*Repository)(nil)
+)

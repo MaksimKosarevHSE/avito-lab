@@ -68,6 +68,63 @@ func TestWorkerPoolContinuesAfterPushError(t *testing.T) {
 	assert.Equal(t, second.TripID, pusher.tripIDs[1])
 }
 
+func TestWorkerPoolContinuesAfterPushPanic(t *testing.T) {
+	queue := positions.NewPriorityQueue(2)
+	first := selectedTrip(time.Now().Add(-time.Minute))
+	second := selectedTrip(time.Now())
+	queue.Enqueue(first)
+	queue.Enqueue(second)
+
+	metrics := newRecordingWorkerMetrics()
+	pusher := &panicOncePusher{successful: make(chan uuid.UUID, 2)}
+	pool := positions.NewWorkerPool(
+		1,
+		queue,
+		alwaysPushChecker{},
+		pusher,
+		slog.New(slog.DiscardHandler),
+		metrics,
+		otel.Tracer("worker-pool-test"),
+	)
+	done := make(chan struct{})
+	go func() {
+		pool.Start(t.Context())
+		close(done)
+	}()
+
+	assert.Equal(t, positions.PositionRequestResultError, receive(t, metrics.results))
+	assert.Equal(t, second.TripID, receive(t, pusher.successful))
+	assert.Equal(t, positions.PositionRequestResultSuccess, receive(t, metrics.results))
+
+	require.Eventually(t, func() bool {
+		return queue.Enqueue(first).Status == positions.PushStatusQueued
+	}, time.Second, time.Millisecond)
+
+	queue.Close()
+	waitDone(t, done)
+}
+
+func TestWorkerPoolSkipsOutdatedTask(t *testing.T) {
+	queue := positions.NewPriorityQueue(1)
+	trip := selectedTrip(time.Now())
+	queue.Enqueue(trip)
+	queue.Close()
+
+	pusher := &scriptedPusher{}
+	pool := positions.NewWorkerPool(
+		1,
+		queue,
+		neverPushChecker{},
+		pusher,
+		slog.New(slog.DiscardHandler),
+		workerMetrics{},
+		otel.Tracer("worker-pool-test"),
+	)
+	pool.Start(t.Context())
+
+	assert.Empty(t, pusher.tripIDs)
+}
+
 func TestCancellingQueuedTripPreventsPush(t *testing.T) {
 	queue := positions.NewPriorityQueue(1)
 	trip := selectedTrip(time.Now())
@@ -105,6 +162,7 @@ func newWorkerPool(
 	return positions.NewWorkerPool(
 		workers,
 		queue,
+		alwaysPushChecker{},
 		pusher,
 		slog.New(slog.DiscardHandler),
 		workerMetrics{},
@@ -125,6 +183,38 @@ func (workerMetrics) AddPositionRequestResult(
 ) {
 }
 
+type recordingWorkerMetrics struct {
+	results chan positions.PositionRequestResult
+}
+
+func newRecordingWorkerMetrics() *recordingWorkerMetrics {
+	return &recordingWorkerMetrics{results: make(chan positions.PositionRequestResult, 3)}
+}
+
+func (*recordingWorkerMetrics) IncrementActiveWorkers() {}
+
+func (*recordingWorkerMetrics) DecrementActiveWorkers() {}
+
+func (m *recordingWorkerMetrics) AddPositionRequestResult(
+	_ context.Context,
+	result positions.PositionRequestResult,
+	_ time.Duration,
+) {
+	m.results <- result
+}
+
+type alwaysPushChecker struct{}
+
+func (alwaysPushChecker) IsPositionPushRequired(context.Context, uuid.UUID, time.Time) (bool, error) {
+	return true, nil
+}
+
+type neverPushChecker struct{}
+
+func (neverPushChecker) IsPositionPushRequired(context.Context, uuid.UUID, time.Time) (bool, error) {
+	return false, nil
+}
+
 type scriptedPusher struct {
 	errors  []error
 	tripIDs []uuid.UUID
@@ -138,6 +228,20 @@ func (p *scriptedPusher) PushPosition(_ context.Context, tripID, _ uuid.UUID) er
 	err := p.errors[0]
 	p.errors = p.errors[1:]
 	return err
+}
+
+type panicOncePusher struct {
+	panicked   atomic.Bool
+	successful chan uuid.UUID
+}
+
+func (p *panicOncePusher) PushPosition(_ context.Context, tripID, _ uuid.UUID) error {
+	if p.panicked.CompareAndSwap(false, true) {
+		panic("push failed")
+	}
+
+	p.successful <- tripID
+	return nil
 }
 
 type blockingPusher struct {

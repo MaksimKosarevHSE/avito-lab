@@ -182,6 +182,7 @@ func New(
 	}
 	positionWorkerPool := posworker.NewWorkerPool(cfg.Position.Workers,
 		positionQueue,
+		repository,
 		positionPusher,
 		logger,
 		positionMetrics,
