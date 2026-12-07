@@ -12,19 +12,25 @@ import (
 )
 
 type Service struct {
-	tripRepository TripRepository
-	txManager      TxManager
-	logger         *slog.Logger
-	metrics        TripMetrics
-	positionBroker positionBroker
+	tripRepository         TripRepository
+	txManager              TxManager
+	logger                 *slog.Logger
+	metrics                TripMetrics
+	positionBroker         positionBroker
+	tripCompletedPublisher TripCompletedPublisher
 }
 
 type Option func(*Service)
 
-func WithObservability(logger *slog.Logger, metrics TripMetrics) Option {
+func WithMetrics(metrics TripMetrics) Option {
 	return func(service *Service) {
-		service.logger = logger
 		service.metrics = metrics
+	}
+}
+
+func WithTripCompletedPublisher(publisher TripCompletedPublisher) Option {
+	return func(service *Service) {
+		service.tripCompletedPublisher = publisher
 	}
 }
 
@@ -32,12 +38,14 @@ func NewService(
 	txManager TxManager,
 	tripRepository TripRepository,
 	positionBroker positionBroker,
+	logger *slog.Logger,
 	options ...Option,
 ) *Service {
 	service := &Service{
 		txManager:      txManager,
 		tripRepository: tripRepository,
 		positionBroker: positionBroker,
+		logger:         logger,
 	}
 	for _, option := range options {
 		option(service)
@@ -86,9 +94,19 @@ func (s *Service) Finish(ctx context.Context, id uuid.UUID) (trip.Trip, error) {
 		s.metrics.TripCompleted(ctx)
 	}
 
-	if s.logger != nil {
-		s.logger.InfoContext(ctx, "trip completed", "trip_id", finished.ID)
-	}
+	s.logger.InfoContext(ctx, "trip completed", "trip_id", finished.ID)
 	s.positionBroker.FinishTrip(finished.ID)
+
+	if s.tripCompletedPublisher != nil {
+		if err := s.tripCompletedPublisher.PublishTripCompleted(ctx, finished); err != nil {
+			s.logger.ErrorContext(
+				ctx,
+				"publish trip completed event",
+				"trip_id", finished.ID,
+				"error", err,
+			)
+		}
+	}
+
 	return finished, nil
 }

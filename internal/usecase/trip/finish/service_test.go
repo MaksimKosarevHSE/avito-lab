@@ -2,6 +2,7 @@ package finish_test
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func NewFixture(t *testing.T) *fixture {
 	ctrl := gomock.NewController(t)
 	repository := NewMockTripRepository(ctrl)
 	txManager := NewMockTxManager(ctrl)
-	service := finish.NewService(txManager, repository, &noopBroker{})
+	service := finish.NewService(txManager, repository, &noopBroker{}, slog.New(slog.DiscardHandler))
 
 	time := time.Now()
 	trip := trip.Trip{

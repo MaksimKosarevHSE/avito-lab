@@ -3,6 +3,7 @@
 package triptest
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 
@@ -36,8 +37,13 @@ func NewApp(t testing.TB) *App {
 		Postgres:      postgres,
 		Repository:    repository,
 		CreateService: tripcreate.NewService(postgres.TxManager, repository, idempotencyTTL),
-		FinishService: tripfinish.NewService(postgres.TxManager, repository, &noopBroker{}),
-		GetService:    tripget.NewService(repository),
+		FinishService: tripfinish.NewService(
+			postgres.TxManager,
+			repository,
+			&noopBroker{},
+			slog.New(slog.DiscardHandler),
+		),
+		GetService: tripget.NewService(repository),
 	}
 }
 

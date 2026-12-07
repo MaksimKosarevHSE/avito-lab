@@ -36,6 +36,12 @@ const (
 	pushGRPCAddrEnv             = "PUSH_GRPC_ADDR"
 	pushTransportEnv            = "PUSH_TRANSPORT"
 	positionStreamBufferSizeEnv = "POSITION_STREAM_BUFFER_SIZE"
+
+	brokerBrokersEnv        = "BROKER_BROKERS"
+	tripEventsTopicEnv      = "TRIP_EVENTS_TOPIC"
+	tripCommandsTopicEnv    = "TRIP_COMMANDS_TOPIC"
+	tripCommandsDlqTopicEnv = "TRIP_COMMANDS_DLQ_TOPIC"
+	consumerGroupEnv        = "CONSUMER_GROUP"
 )
 
 type PushTransport string
@@ -55,6 +61,7 @@ type Config struct {
 	IdempotencyCleanupInterval time.Duration
 	Position                   PositionConfig
 	Push                       PushConfig
+	Broker                     BrokerConfig
 }
 
 type PositionConfig struct {
@@ -93,11 +100,24 @@ type DatabaseConfig struct {
 	QueryTimeout    time.Duration
 }
 
+type BrokerConfig struct {
+	Brokers       []string
+	EventsTopic   string
+	CommandsTopic string
+	DLQTopic      string
+	ConsumerGroup string
+}
+
 func Load() (Config, error) {
 	var (
 		cfg Config
 		err error
 	)
+
+	cfg.Broker, err = loadBrokerConfig()
+	if err != nil {
+		return Config{}, err
+	}
 
 	cfg.HTTP.Addr, err = requiredString(httpAddrEnv)
 	if err != nil {
@@ -240,6 +260,41 @@ func loadPushConfig() (PushConfig, error) {
 	}
 	if err != nil {
 		return PushConfig{}, err
+	}
+
+	return cfg, nil
+}
+
+func loadBrokerConfig() (BrokerConfig, error) {
+	var (
+		cfg BrokerConfig
+		err error
+	)
+
+	brokers, err := requiredString(brokerBrokersEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+	cfg.Brokers = strings.Split(brokers, ",")
+
+	cfg.EventsTopic, err = requiredString(tripEventsTopicEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+
+	cfg.CommandsTopic, err = requiredString(tripCommandsTopicEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+
+	cfg.DLQTopic, err = requiredString(tripCommandsDlqTopicEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+
+	cfg.ConsumerGroup, err = requiredString(consumerGroupEnv)
+	if err != nil {
+		return BrokerConfig{}, err
 	}
 
 	return cfg, nil

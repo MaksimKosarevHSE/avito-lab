@@ -24,6 +24,10 @@ type TripMetrics interface {
 	TripCompleted(ctx context.Context)
 }
 
+type TripCompletedPublisher interface {
+	PublishTripCompleted(ctx context.Context, value trip.Trip) error
+}
+
 type positionBroker interface {
 	FinishTrip(tripID uuid.UUID)
 }

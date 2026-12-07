@@ -257,7 +257,8 @@ func New(
 		txManager,
 		repository,
 		pubSubBroker,
-		finish.WithObservability(logger, tripMetrics),
+		logger,
+		finish.WithMetrics(tripMetrics),
 	)
 
 	httpHandler := httpapi.NewHandler(

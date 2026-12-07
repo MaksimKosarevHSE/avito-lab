@@ -44,7 +44,8 @@ func TestService_TripCompletedMetricFollowsTransactionResult(t *testing.T) {
 				txManager,
 				repository,
 				&noopBroker{},
-				finish.WithObservability(slog.New(slog.DiscardHandler), metrics),
+				slog.New(slog.DiscardHandler),
+				finish.WithMetrics(metrics),
 			)
 			activeTrip := activeTripFixture()
 
