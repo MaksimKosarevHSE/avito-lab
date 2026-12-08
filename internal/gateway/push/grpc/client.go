@@ -27,6 +27,7 @@ type PushGRPCClient struct {
 	client         pushv1.PushServiceClient
 	requestTimeout time.Duration
 	requests       metric.Int64Counter
+	duration       metric.Float64Histogram
 	logger         *slog.Logger
 }
 
@@ -55,12 +56,37 @@ func NewPushGRPCClient(
 		_ = connection.Close()
 		return nil, fmt.Errorf("create push request counter: %w", err)
 	}
+	duration, err := meter.Float64Histogram(
+		"rpc.client.duration",
+		metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(
+			0.005,
+			0.01,
+			0.025,
+			0.05,
+			0.075,
+			0.1,
+			0.25,
+			0.5,
+			0.75,
+			1,
+			2.5,
+			5,
+			7.5,
+			10,
+		),
+	)
+	if err != nil {
+		_ = connection.Close()
+		return nil, fmt.Errorf("create push request duration histogram: %w", err)
+	}
 
 	return &PushGRPCClient{
 		connection:     connection,
 		client:         pushv1.NewPushServiceClient(connection),
 		requestTimeout: requestTimeout,
 		requests:       requests,
+		duration:       duration,
 		logger:         logger,
 	}, nil
 }
@@ -84,17 +110,16 @@ func (c *PushGRPCClient) PushPosition(ctx context.Context, tripID, driverID uuid
 	callCtx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 
+	startedAt := time.Now()
 	_, err := c.client.SendPush(callCtx, &request)
 	code := status.Code(err)
-
-	c.requests.Add(
-		ctx,
-		1,
-		metric.WithAttributes(
-			attribute.String("rpc.method", pushv1.PushService_SendPush_FullMethodName),
-			attribute.String("rpc.grpc.status_code", code.String()),
-		),
+	attributes := metric.WithAttributes(
+		attribute.String("rpc.method", pushv1.PushService_SendPush_FullMethodName),
+		attribute.String("rpc.grpc.status_code", code.String()),
 	)
+
+	c.requests.Add(ctx, 1, attributes)
+	c.duration.Record(ctx, time.Since(startedAt).Seconds(), attributes)
 
 	if err == nil {
 		return nil
