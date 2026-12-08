@@ -46,6 +46,9 @@ func (c *Consumer) Run(ctx context.Context) {
 
 	for {
 		fetches := c.client.Poll(ctx, maxPollRecords)
+		if fetches.NumRecords() == 0 && ctx.Err() != nil {
+			return
+		}
 
 		for _, fetchErr := range fetches.Errors() {
 			c.logger.ErrorContext(
@@ -58,9 +61,6 @@ func (c *Consumer) Run(ctx context.Context) {
 		}
 
 		if fetches.NumRecords() == 0 {
-			if ctx.Err() != nil {
-				return
-			}
 			continue
 		}
 

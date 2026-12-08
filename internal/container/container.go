@@ -21,6 +21,7 @@ import (
 
 	"github.com/MaksimKosarevHSE/avito-lab/api"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/config"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/consumer/tripcommands"
 	pushgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push/grpc"
 	pushhttp "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push/http"
 	tripv1 "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1"
@@ -41,11 +42,15 @@ import (
 	finishhttp "github.com/MaksimKosarevHSE/avito-lab/internal/http/trip/finish"
 	gethttp "github.com/MaksimKosarevHSE/avito-lab/internal/http/trip/get"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/idempotency"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/infra/kafka"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/infra/postgres"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/infra/postgres/transaction"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/infra/telemetry"
+	messagingmetrics "github.com/MaksimKosarevHSE/avito-lab/internal/infra/telemetry/messaging"
 	posmetrics "github.com/MaksimKosarevHSE/avito-lab/internal/infra/telemetry/position"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/producer/tripevents"
 	posrepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/position"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/processedcommand"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
 	pubsubbroker "github.com/MaksimKosarevHSE/avito-lab/internal/stream/position"
 	createpos "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/position/create"
@@ -72,10 +77,13 @@ type Container struct {
 	CleanupJob       *idempotency.CleanupJob
 	TripSelectionJob *posworker.SelectionJob
 	PushWorkerPool   *posworker.WorkerPool
+	TripConsumer     *tripcommands.Consumer
 
 	Logger *slog.Logger
 
 	pool               *pgxpool.Pool
+	kafkaProducer      *kafka.Producer
+	kafkaConsumer      *kafka.Consumer
 	positionPushClient positionPushClient
 	positionBroker     *pubsubbroker.SimplePubSubBroker
 	telemetry          *telemetry.Providers
@@ -100,9 +108,12 @@ func New(
 	}
 
 	var (
-		pool        *pgxpool.Pool
-		tripMetrics *telemetry.TripMetrics
-		created     bool
+		pool           *pgxpool.Pool
+		positionPusher positionPushClient
+		kafkaProducer  *kafka.Producer
+		kafkaConsumer  *kafka.Consumer
+		tripMetrics    *telemetry.TripMetrics
+		created        bool
 	)
 	defer func() {
 		if created {
@@ -115,6 +126,15 @@ func New(
 		)
 		defer cancelCleanup()
 
+		if kafkaConsumer != nil {
+			kafkaConsumer.Close()
+		}
+		if kafkaProducer != nil {
+			kafkaProducer.Close()
+		}
+		if positionPusher != nil {
+			resultErr = errors.Join(resultErr, positionPusher.Close())
+		}
 		if pool != nil {
 			resultErr = errors.Join(resultErr, postgres.Close(cleanupCtx, pool))
 		}
@@ -202,7 +222,6 @@ func New(
 		positionTracer,
 	)
 
-	var positionPusher positionPushClient
 	switch cfg.Push.Transport {
 	case config.PushTransportHTTP:
 		positionPusher, err = pushhttp.NewPushHTTPClient(cfg.Push.HTTPURL, cfg.Push.RequestTimeout)
@@ -234,6 +253,27 @@ func New(
 	)
 
 	pubSubBroker := pubsubbroker.NewSimplePubSubBroker(int(cfg.Position.StreamBufferSize))
+	messagingMetrics, err := messagingmetrics.NewMessagingMetrics(
+		providers.Metrics.Meter(serviceName + "/messaging"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create messaging metrics: %w", err)
+	}
+
+	kafkaProducer, err = kafka.NewProducerClient(
+		cfg.Broker.Brokers,
+		providers.Metrics,
+		providers.Traces,
+		messagingMetrics,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create Kafka producer: %w", err)
+	}
+	tripCompletedPublisher := tripevents.NewPublisher(
+		kafkaProducer,
+		cfg.Broker.EventsTopic,
+		messagingMetrics,
+	)
 
 	createPosService := createpos.NewService(positionRepository,
 		repository,
@@ -259,6 +299,32 @@ func New(
 		pubSubBroker,
 		logger,
 		finish.WithMetrics(tripMetrics),
+		finish.WithTripCompletedPublisher(tripCompletedPublisher),
+	)
+
+	processedCommandRepository := processedcommand.New(database)
+	tripCommandHandler := tripcommands.NewHandler(
+		createService,
+		processedCommandRepository,
+		txManager,
+	)
+	kafkaConsumer, err = kafka.NewConsumerClient(
+		cfg.Broker.Brokers,
+		cfg.Broker.CommandsTopic,
+		cfg.Broker.ConsumerGroup,
+		providers.Metrics,
+		providers.Traces,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create Kafka consumer: %w", err)
+	}
+	dlqPublisher := tripcommands.NewDLQPublisher(kafkaProducer, cfg.Broker.DLQTopic)
+	tripCommandConsumer := tripcommands.NewConsumer(
+		kafkaConsumer,
+		tripCommandHandler,
+		dlqPublisher,
+		logger,
+		messagingMetrics,
 	)
 
 	httpHandler := httpapi.NewHandler(
@@ -353,10 +419,13 @@ func New(
 		GRPCServer:       grpcServer,
 		CleanupJob:       cleanupJob,
 		TripSelectionJob: positionSelectionJob,
+		TripConsumer:     tripCommandConsumer,
 
 		PushWorkerPool:     positionWorkerPool,
 		Logger:             logger,
 		pool:               pool,
+		kafkaProducer:      kafkaProducer,
+		kafkaConsumer:      kafkaConsumer,
 		positionPushClient: positionPusher,
 		positionBroker:     pubSubBroker,
 		telemetry:          providers,
@@ -379,6 +448,12 @@ func (c *Container) Close(ctx context.Context) error {
 	c.ClosePositionStreams()
 
 	var result error
+	if c.kafkaConsumer != nil {
+		c.kafkaConsumer.Close()
+	}
+	if c.kafkaProducer != nil {
+		c.kafkaProducer.Close()
+	}
 	err := c.positionPushClient.Close()
 	if err != nil {
 		result = errors.Join(result, err)

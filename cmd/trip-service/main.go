@@ -90,6 +90,13 @@ func run() error {
 		cont.PushWorkerPool.Start(workerContext)
 	}()
 
+	consumerContext, cancelConsumer := context.WithCancel(context.Background())
+	consumerDone := make(chan struct{})
+	go func() {
+		defer close(consumerDone)
+		cont.TripConsumer.Run(consumerContext)
+	}()
+
 	var shutdownErr error
 	select {
 	case <-httpServeDone:
@@ -118,6 +125,7 @@ func run() error {
 
 	cancelCleanup()
 	cancelSelection()
+	cancelConsumer()
 	select {
 	case <-cleanupDone:
 	case <-shutdownCtx.Done():
@@ -133,6 +141,15 @@ func run() error {
 		shutdownErr = errors.Join(
 			shutdownErr,
 			fmt.Errorf("stop trip selection job: %w", shutdownCtx.Err()),
+		)
+	}
+
+	select {
+	case <-consumerDone:
+	case <-shutdownCtx.Done():
+		shutdownErr = errors.Join(
+			shutdownErr,
+			fmt.Errorf("stop trip commands consumer: %w", shutdownCtx.Err()),
 		)
 	}
 
