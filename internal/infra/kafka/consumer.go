@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/plugin/kotel"
 	"go.opentelemetry.io/otel"
@@ -12,8 +13,11 @@ import (
 )
 
 type Consumer struct {
-	client *kgo.Client
-	tracer *kotel.Tracer
+	client        *kgo.Client
+	admin         *kadm.Client
+	tracer        *kotel.Tracer
+	commandsTopic string
+	consumerGroup string
 }
 
 func NewConsumerClient(
@@ -50,8 +54,11 @@ func NewConsumerClient(
 	}
 
 	return &Consumer{
-		client: client,
-		tracer: kafkaTracer,
+		client:        client,
+		admin:         kadm.NewClient(client),
+		tracer:        kafkaTracer,
+		commandsTopic: commandsTopic,
+		consumerGroup: consumerGroup,
 	}, nil
 }
 
@@ -69,6 +76,23 @@ func (c *Consumer) AllowRebalance() {
 
 func (c *Consumer) ProcessSpan(record *kgo.Record) (context.Context, trace.Span) {
 	return c.tracer.WithProcessSpan(record)
+}
+
+func (c *Consumer) ConsumerLag(ctx context.Context) (int64, error) {
+	lags, err := c.admin.Lag(ctx, c.consumerGroup)
+	if err != nil {
+		return 0, fmt.Errorf("get consumer group lag: %w", err)
+	}
+	if err := lags.Error(); err != nil {
+		return 0, fmt.Errorf("get consumer group lag: %w", err)
+	}
+
+	groupLag, ok := lags[c.consumerGroup]
+	if !ok {
+		return 0, nil
+	}
+
+	return groupLag.Lag.TotalByTopic()[c.commandsTopic].Lag, nil
 }
 
 func (c *Consumer) Close() {

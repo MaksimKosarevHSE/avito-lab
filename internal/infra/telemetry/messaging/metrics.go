@@ -14,8 +14,14 @@ import (
 
 type MessagingMetrics struct {
 	commandsConsumed metric.Int64Counter
+	consumerLag      metric.Int64ObservableGauge
+	meter            metric.Meter
 	publishDuration  metric.Float64Histogram
 	published        metric.Int64Counter
+}
+
+type consumerLagProvider interface {
+	ConsumerLag(context.Context) (int64, error)
 }
 
 func NewMessagingMetrics(meter metric.Meter) (*MessagingMetrics, error) {
@@ -26,6 +32,13 @@ func NewMessagingMetrics(meter metric.Meter) (*MessagingMetrics, error) {
 	commandConsumed, err := meter.Int64Counter(
 		"tripgo.commands.consumed",
 		metric.WithUnit("{command}"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	consumerLag, err := meter.Int64ObservableGauge(
+		"tripgo.consumer.lag",
+		metric.WithUnit("{message}"),
 	)
 	if err != nil {
 		return nil, err
@@ -63,9 +76,27 @@ func NewMessagingMetrics(meter metric.Meter) (*MessagingMetrics, error) {
 
 	return &MessagingMetrics{
 		commandsConsumed: commandConsumed,
+		consumerLag:      consumerLag,
+		meter:            meter,
 		publishDuration:  publishDuration,
 		published:        published,
 	}, nil
+}
+
+func (m *MessagingMetrics) RegisterConsumerLag(provider consumerLagProvider) error {
+	_, err := m.meter.RegisterCallback(
+		func(ctx context.Context, observer metric.Observer) error {
+			lag, err := provider.ConsumerLag(ctx)
+			if err != nil {
+				return nil
+			}
+
+			observer.ObserveInt64(m.consumerLag, lag)
+			return nil
+		},
+		m.consumerLag,
+	)
+	return err
 }
 
 func (m *MessagingMetrics) AddCommandsConsumed(ctx context.Context, result tripcommands.ProcessResult) {

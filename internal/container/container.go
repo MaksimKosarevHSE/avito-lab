@@ -318,6 +318,9 @@ func New(
 	if err != nil {
 		return nil, fmt.Errorf("create Kafka consumer: %w", err)
 	}
+	if err := messagingMetrics.RegisterConsumerLag(kafkaConsumer); err != nil {
+		return nil, fmt.Errorf("register consumer lag metric: %w", err)
+	}
 	dlqPublisher := tripcommands.NewDLQPublisher(kafkaProducer, cfg.Broker.DLQTopic)
 	tripCommandConsumer := tripcommands.NewConsumer(
 		kafkaConsumer,
