@@ -3,8 +3,11 @@
 package triptest
 
 import (
+	"log/slog"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	triprepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/testkit"
@@ -34,7 +37,16 @@ func NewApp(t testing.TB) *App {
 		Postgres:      postgres,
 		Repository:    repository,
 		CreateService: tripcreate.NewService(postgres.TxManager, repository, idempotencyTTL),
-		FinishService: tripfinish.NewService(postgres.TxManager, repository),
-		GetService:    tripget.NewService(repository),
+		FinishService: tripfinish.NewService(
+			postgres.TxManager,
+			repository,
+			&noopBroker{},
+			slog.New(slog.DiscardHandler),
+		),
+		GetService: tripget.NewService(repository),
 	}
 }
+
+type noopBroker struct{}
+
+func (n *noopBroker) FinishTrip(tripID uuid.UUID) {}

@@ -2,6 +2,7 @@ package finish_test
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func NewFixture(t *testing.T) *fixture {
 	ctrl := gomock.NewController(t)
 	repository := NewMockTripRepository(ctrl)
 	txManager := NewMockTxManager(ctrl)
-	service := finish.NewService(txManager, repository)
+	service := finish.NewService(txManager, repository, &noopBroker{}, slog.New(slog.DiscardHandler))
 
 	time := time.Now()
 	trip := trip.Trip{
@@ -113,3 +114,7 @@ func TestService_DoNotFinishAlreadyFinished(t *testing.T) {
 	assert.ErrorIs(t, err, trip.ErrTripCompleted)
 	assert.Equal(t, trip.Trip{}, got)
 }
+
+type noopBroker struct{}
+
+func (n *noopBroker) FinishTrip(tripID uuid.UUID) {}

@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"google.golang.org/grpc"
 
 	"github.com/MaksimKosarevHSE/avito-lab/internal/config"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/container"
@@ -38,19 +41,33 @@ func run() error {
 	)
 	defer stopSignals()
 
+	grpcListener, err := net.Listen("tcp", cfg.GRPC.Addr)
+	if err != nil {
+		return fmt.Errorf("listen gRPC on %s: %w", cfg.GRPC.Addr, err)
+	}
+	defer grpcListener.Close()
+
 	cont, err := container.New(appCtx, cfg, version)
 	if err != nil {
 		return fmt.Errorf("create container: %w", err)
 	}
 
-	serveDone := make(chan struct{})
-	var serveErr error
+	httpServeDone := make(chan struct{})
+	var httpServeErr error
 	go func() {
-		defer close(serveDone)
-		serveErr = cont.HTTPServer.ListenAndServe()
+		defer close(httpServeDone)
+		httpServeErr = cont.HTTPServer.ListenAndServe()
+	}()
+
+	grpcServeDone := make(chan struct{})
+	var grpcServeErr error
+	go func() {
+		defer close(grpcServeDone)
+		grpcServeErr = cont.GRPCServer.Serve(grpcListener)
 	}()
 	cont.Logger.Info("service started", "version", version)
 	cont.Logger.Info("HTTP server is starting", "address", cfg.HTTP.Addr)
+	cont.Logger.Info("gRPC server is starting", "address", cfg.GRPC.Addr)
 
 	cleanupContext, cancelCleanup := context.WithCancel(appCtx)
 	cleanupDone := make(chan struct{})
@@ -73,10 +90,17 @@ func run() error {
 		cont.PushWorkerPool.Start(workerContext)
 	}()
 
+	consumerContext, cancelConsumer := context.WithCancel(context.Background())
+	consumerDone := make(chan struct{})
+	go func() {
+		defer close(consumerDone)
+		cont.TripConsumer.Run(consumerContext)
+	}()
+
 	var shutdownErr error
 	select {
-	case <-serveDone:
-		// Сервер завершился сам
+	case <-httpServeDone:
+	case <-grpcServeDone:
 	case <-appCtx.Done():
 		cont.Logger.Info("shutdown signal received")
 	}
@@ -86,6 +110,8 @@ func run() error {
 		cfg.ShutdownTimeout,
 	)
 	defer cancelShutdown()
+
+	cont.ClosePositionStreams()
 
 	if err := cont.HTTPServer.Shutdown(shutdownCtx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("graceful HTTP shutdown: %w", err))
@@ -99,6 +125,7 @@ func run() error {
 
 	cancelCleanup()
 	cancelSelection()
+	cancelConsumer()
 	select {
 	case <-cleanupDone:
 	case <-shutdownCtx.Done():
@@ -117,6 +144,15 @@ func run() error {
 		)
 	}
 
+	select {
+	case <-consumerDone:
+	case <-shutdownCtx.Done():
+		shutdownErr = errors.Join(
+			shutdownErr,
+			fmt.Errorf("stop trip commands consumer: %w", shutdownCtx.Err()),
+		)
+	}
+
 	cont.PushWorkerPool.Stop()
 	select {
 	case <-workerDone:
@@ -128,9 +164,29 @@ func run() error {
 	}
 	cancelWorkers()
 
-	<-serveDone
-	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("serve HTTP: %w", serveErr))
+	grpcStopDone := make(chan struct{})
+	go func() {
+		defer close(grpcStopDone)
+		cont.GRPCServer.GracefulStop()
+	}()
+	select {
+	case <-grpcStopDone:
+	case <-shutdownCtx.Done():
+		shutdownErr = errors.Join(
+			shutdownErr,
+			fmt.Errorf("graceful gRPC shutdown: %w", shutdownCtx.Err()),
+		)
+		cont.GRPCServer.Stop()
+		<-grpcStopDone
+	}
+
+	<-httpServeDone
+	<-grpcServeDone
+	if httpServeErr != nil && !errors.Is(httpServeErr, http.ErrServerClosed) {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("serve HTTP: %w", httpServeErr))
+	}
+	if grpcServeErr != nil && !errors.Is(grpcServeErr, grpc.ErrServerStopped) {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("serve gRPC: %w", grpcServeErr))
 	}
 
 	if err := cont.Close(shutdownCtx); err != nil {
