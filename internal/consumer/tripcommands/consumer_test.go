@@ -44,7 +44,7 @@ func TestConsumerSendsBrokenRecordToDLQAndContinuesPartition(t *testing.T) {
 		Value:     validBody,
 	}
 
-	lastProcessed := consumer.processPartition(context.Background(), kgo.FetchTopicPartition{
+	result := consumer.processPartition(context.Background(), kgo.FetchTopicPartition{
 		Topic: "trip.commands.v1",
 		FetchPartition: kgo.FetchPartition{
 			Partition: 2,
@@ -52,7 +52,8 @@ func TestConsumerSendsBrokenRecordToDLQAndContinuesPartition(t *testing.T) {
 		},
 	})
 
-	assert.Same(t, valid, lastProcessed)
+	assert.Same(t, valid, result.recordToCommit)
+	assert.Nil(t, result.recordToRetry)
 	assert.Equal(t, 1, handler.calls)
 	assert.Equal(t, []ProcessResult{ProcessResultDLQ, ProcessResultOK}, metrics.results)
 	require.Len(t, producer.records, 1)
@@ -81,6 +82,8 @@ func (noopKafkaConsumer) Poll(context.Context, int) kgo.Fetches {
 func (noopKafkaConsumer) Commit(context.Context, ...*kgo.Record) error {
 	return nil
 }
+
+func (noopKafkaConsumer) ResetOffsets(...*kgo.Record) {}
 
 func (noopKafkaConsumer) AllowRebalance() {}
 

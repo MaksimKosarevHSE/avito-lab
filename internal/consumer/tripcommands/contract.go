@@ -26,6 +26,7 @@ type processedCommandRepository interface {
 type kafkaConsumer interface {
 	Poll(context.Context, int) kgo.Fetches
 	Commit(context.Context, ...*kgo.Record) error
+	ResetOffsets(...*kgo.Record)
 	AllowRebalance()
 	ProcessSpan(*kgo.Record) (context.Context, trace.Span)
 }

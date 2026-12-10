@@ -70,6 +70,24 @@ func (c *Consumer) Commit(ctx context.Context, records ...*kgo.Record) error {
 	return c.client.CommitRecords(ctx, records...)
 }
 
+func (c *Consumer) ResetOffsets(records ...*kgo.Record) {
+	offsets := make(map[string]map[int32]kgo.EpochOffset)
+	for _, record := range records {
+		partitions := offsets[record.Topic]
+		if partitions == nil {
+			partitions = make(map[int32]kgo.EpochOffset)
+			offsets[record.Topic] = partitions
+		}
+
+		partitions[record.Partition] = kgo.EpochOffset{
+			Epoch:  -1,
+			Offset: record.Offset,
+		}
+	}
+
+	c.client.SetOffsets(offsets)
+}
+
 func (c *Consumer) AllowRebalance() {
 	c.client.AllowRebalance()
 }

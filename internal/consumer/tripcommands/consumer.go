@@ -64,7 +64,7 @@ func (c *Consumer) Run(ctx context.Context) {
 			continue
 		}
 
-		recordsToCommit := c.processPartitions(ctx, fetches)
+		recordsToCommit, recordsToRetry := c.processPartitions(ctx, fetches)
 
 		if len(recordsToCommit) != 0 {
 			commitCtx, cancel := context.WithTimeout(
@@ -82,6 +82,10 @@ func (c *Consumer) Run(ctx context.Context) {
 			cancel()
 		}
 
+		if len(recordsToRetry) != 0 {
+			c.client.ResetOffsets(recordsToRetry...)
+		}
+
 		c.client.AllowRebalance()
 
 		if ctx.Err() != nil {
@@ -90,9 +94,14 @@ func (c *Consumer) Run(ctx context.Context) {
 	}
 }
 
-func (c *Consumer) processPartitions(ctx context.Context, fetches kgo.Fetches) []*kgo.Record {
+type partitionResult struct {
+	recordToCommit *kgo.Record
+	recordToRetry  *kgo.Record
+}
+
+func (c *Consumer) processPartitions(ctx context.Context, fetches kgo.Fetches) ([]*kgo.Record, []*kgo.Record) {
 	var waitGroup sync.WaitGroup
-	committable := make(chan *kgo.Record, fetches.NumRecords())
+	results := make(chan partitionResult, fetches.NumRecords())
 
 	fetches.EachPartition(func(partition kgo.FetchTopicPartition) {
 		waitGroup.Add(1)
@@ -100,39 +109,47 @@ func (c *Consumer) processPartitions(ctx context.Context, fetches kgo.Fetches) [
 		go func() {
 			defer waitGroup.Done()
 
-			if record := c.processPartition(ctx, partition); record != nil {
-				committable <- record
+			result := c.processPartition(ctx, partition)
+			if result.recordToCommit != nil || result.recordToRetry != nil {
+				results <- result
 			}
 		}()
 	})
 
 	waitGroup.Wait()
-	close(committable)
+	close(results)
 
-	records := make([]*kgo.Record, 0)
-	for record := range committable {
-		records = append(records, record)
+	recordsToCommit := make([]*kgo.Record, 0)
+	recordsToRetry := make([]*kgo.Record, 0)
+	for result := range results {
+		if result.recordToCommit != nil {
+			recordsToCommit = append(recordsToCommit, result.recordToCommit)
+		}
+		if result.recordToRetry != nil {
+			recordsToRetry = append(recordsToRetry, result.recordToRetry)
+		}
 	}
 
-	return records
+	return recordsToCommit, recordsToRetry
 }
 
-func (c *Consumer) processPartition(ctx context.Context, partition kgo.FetchTopicPartition) *kgo.Record {
-	var lastProcessed *kgo.Record
+func (c *Consumer) processPartition(ctx context.Context, partition kgo.FetchTopicPartition) partitionResult {
+	var result partitionResult
 
 	for _, record := range partition.Records {
 		if ctx.Err() != nil {
 			break
 		}
 
-		if !c.processRecord(record) {
-			break
+		if !c.processRecord(ctx, record) {
+			result.recordToRetry = record
+			return result
 		}
 
-		lastProcessed = record
+		result.recordToCommit = record
 	}
 
-	return lastProcessed
+	return result
 }
 
 type ProcessResult string
@@ -143,9 +160,15 @@ const (
 	ProcessResultDLQ       ProcessResult = "dlq"
 )
 
-func (c *Consumer) processRecord(record *kgo.Record) bool {
+func (c *Consumer) processRecord(parentCtx context.Context, record *kgo.Record) bool {
 	ctx, span := c.client.ProcessSpan(record)
 	defer span.End()
+	ctx, cancel := context.WithCancel(ctx)
+	stopCancel := context.AfterFunc(parentCtx, cancel)
+	defer func() {
+		stopCancel()
+		cancel()
+	}()
 
 	command, err := DecodeCreateTripCommand(record.Value)
 
