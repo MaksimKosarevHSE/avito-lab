@@ -31,19 +31,19 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// TripService управляет поездками и записанными точками их маршрутов.
+// Manages trips and their recorded positions.
 type TripServiceClient interface {
-	// CreateTrip создаёт новую активную поездку.
+	// Creates an active trip.
 	CreateTrip(ctx context.Context, in *CreateTripRequest, opts ...grpc.CallOption) (*Trip, error)
-	// GetTrip возвращает поездку по идентификатору.
+	// Gets a trip by its identifier.
 	GetTrip(ctx context.Context, in *GetTripRequest, opts ...grpc.CallOption) (*Trip, error)
-	// FinishTrip завершает активную поездку.
+	// Finishes an active trip.
 	FinishTrip(ctx context.Context, in *FinishTripRequest, opts ...grpc.CallOption) (*Trip, error)
-	// AddPosition сохраняет очередную точку маршрута поездки.
+	// Adds a recorded position to a trip.
 	AddPosition(ctx context.Context, in *AddPositionRequest, opts ...grpc.CallOption) (*Position, error)
-	// ListPositions возвращает точки маршрута в хронологическом порядке.
+	// Lists a trip's recorded positions in chronological order.
 	ListPositions(ctx context.Context, in *ListPositionsRequest, opts ...grpc.CallOption) (*ListPositionsResponse, error)
-	// WatchTripPositions передаёт новые точки маршрута по мере их сохранения.
+	// Streams newly recorded positions for a trip.
 	WatchTripPositions(ctx context.Context, in *WatchTripPositionsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Position], error)
 }
 
@@ -128,19 +128,19 @@ type TripService_WatchTripPositionsClient = grpc.ServerStreamingClient[Position]
 // All implementations must embed UnimplementedTripServiceServer
 // for forward compatibility.
 //
-// TripService управляет поездками и записанными точками их маршрутов.
+// Manages trips and their recorded positions.
 type TripServiceServer interface {
-	// CreateTrip создаёт новую активную поездку.
+	// Creates an active trip.
 	CreateTrip(context.Context, *CreateTripRequest) (*Trip, error)
-	// GetTrip возвращает поездку по идентификатору.
+	// Gets a trip by its identifier.
 	GetTrip(context.Context, *GetTripRequest) (*Trip, error)
-	// FinishTrip завершает активную поездку.
+	// Finishes an active trip.
 	FinishTrip(context.Context, *FinishTripRequest) (*Trip, error)
-	// AddPosition сохраняет очередную точку маршрута поездки.
+	// Adds a recorded position to a trip.
 	AddPosition(context.Context, *AddPositionRequest) (*Position, error)
-	// ListPositions возвращает точки маршрута в хронологическом порядке.
+	// Lists a trip's recorded positions in chronological order.
 	ListPositions(context.Context, *ListPositionsRequest) (*ListPositionsResponse, error)
-	// WatchTripPositions передаёт новые точки маршрута по мере их сохранения.
+	// Streams newly recorded positions for a trip.
 	WatchTripPositions(*WatchTripPositionsRequest, grpc.ServerStreamingServer[Position]) error
 	mustEmbedUnimplementedTripServiceServer()
 }

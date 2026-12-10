@@ -6,6 +6,8 @@ modules:
 lint:
   use:
     - STANDARD
+  ignore:
+    - google
   except:
     - PACKAGE_DIRECTORY_MATCH
     - RPC_REQUEST_RESPONSE_UNIQUE

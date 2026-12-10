@@ -7,6 +7,7 @@
 package tripv1
 
 import (
+	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -22,13 +23,16 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// TripStatus описывает состояние поездки.
+// Describes the current state of a trip.
 type Trip_TripStatus int32
 
 const (
+	// The trip status is unspecified.
 	Trip_TRIP_STATUS_UNSPECIFIED Trip_TripStatus = 0
-	Trip_TRIP_STATUS_ACTIVE      Trip_TripStatus = 1
-	Trip_TRIP_STATUS_COMPLETED   Trip_TripStatus = 2
+	// The trip is active and accepts new positions.
+	Trip_TRIP_STATUS_ACTIVE Trip_TripStatus = 1
+	// The trip has been completed.
+	Trip_TRIP_STATUS_COMPLETED Trip_TripStatus = 2
 )
 
 // Enum value maps for Trip_TripStatus.
@@ -72,12 +76,12 @@ func (Trip_TripStatus) EnumDescriptor() ([]byte, []int) {
 	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{1, 0}
 }
 
-// Coordinates задаёт географические координаты в градусах.
+// Represents geographic coordinates in degrees.
 type Coordinates struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Latitude находится в диапазоне от -90 до 90.
+	// The latitude in the inclusive range `[-90, 90]`.
 	Latitude float64 `protobuf:"fixed64,1,opt,name=latitude,proto3" json:"latitude,omitempty"`
-	// Longitude находится в диапазоне от -180 до 180.
+	// The longitude in the inclusive range `[-180, 180]`.
 	Longitude     float64 `protobuf:"fixed64,2,opt,name=longitude,proto3" json:"longitude,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -127,19 +131,29 @@ func (x *Coordinates) GetLongitude() float64 {
 	return 0
 }
 
-// Trip представляет поездку вместе с её текущим состоянием.
+// Represents a trip and its current state.
 type Trip struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	UserId     string                 `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	DriverId   string                 `protobuf:"bytes,3,opt,name=driver_id,json=driverId,proto3" json:"driver_id,omitempty"`
-	StartPoint *Coordinates           `protobuf:"bytes,4,opt,name=start_point,json=startPoint,proto3" json:"start_point,omitempty"`
-	EndPoint   *Coordinates           `protobuf:"bytes,5,opt,name=end_point,json=endPoint,proto3" json:"end_point,omitempty"`
-	// Price — стоимость поездки в целых рублях.
-	Price          int64                  `protobuf:"varint,6,opt,name=price,proto3" json:"price,omitempty"`
-	Status         Trip_TripStatus        `protobuf:"varint,7,opt,name=status,proto3,enum=tripgo.trip.v1.Trip_TripStatus" json:"status,omitempty"`
-	StartedAt      *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	FinishedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server-assigned trip identifier.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The identifier of the user who requested the trip.
+	UserId string `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// The identifier of the driver assigned to the trip.
+	DriverId string `protobuf:"bytes,3,opt,name=driver_id,json=driverId,proto3" json:"driver_id,omitempty"`
+	// The trip's starting point.
+	StartPoint *Coordinates `protobuf:"bytes,4,opt,name=start_point,json=startPoint,proto3" json:"start_point,omitempty"`
+	// The trip's destination.
+	EndPoint *Coordinates `protobuf:"bytes,5,opt,name=end_point,json=endPoint,proto3" json:"end_point,omitempty"`
+	// The trip price in whole rubles.
+	Price int64 `protobuf:"varint,6,opt,name=price,proto3" json:"price,omitempty"`
+	// The current trip status.
+	Status Trip_TripStatus `protobuf:"varint,7,opt,name=status,proto3,enum=tripgo.trip.v1.Trip_TripStatus" json:"status,omitempty"`
+	// The time when the trip was started.
+	StartedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	// The time when the trip was finished. Unset while the trip is active.
+	FinishedAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	// The time of the most recently recorded position.
+	// Unset if no positions have been recorded.
 	LastPositionAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_position_at,json=lastPositionAt,proto3" json:"last_position_at,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -245,13 +259,16 @@ func (x *Trip) GetLastPositionAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// Position представляет сохранённую точку маршрута поездки.
+// Represents a recorded position of a trip.
 type Position struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Id          int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	TripId      string                 `protobuf:"bytes,2,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
-	Coordinates *Coordinates           `protobuf:"bytes,3,opt,name=coordinates,proto3" json:"coordinates,omitempty"`
-	// RecordedAt — время фиксации координат на мобильном устройстве.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server-assigned position identifier.
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The identifier of the trip to which the position belongs.
+	TripId string `protobuf:"bytes,2,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
+	// The recorded geographic coordinates.
+	Coordinates *Coordinates `protobuf:"bytes,3,opt,name=coordinates,proto3" json:"coordinates,omitempty"`
+	// The time when the coordinates were recorded on the client device.
 	RecordedAt    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -315,14 +332,18 @@ func (x *Position) GetRecordedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// CreateTripRequest содержит данные для создания поездки.
+// Contains the data required to create a trip.
 type CreateTripRequest struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	UserId     string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	DriverId   string                 `protobuf:"bytes,2,opt,name=driver_id,json=driverId,proto3" json:"driver_id,omitempty"`
-	StartPoint *Coordinates           `protobuf:"bytes,3,opt,name=start_point,json=startPoint,proto3" json:"start_point,omitempty"`
-	EndPoint   *Coordinates           `protobuf:"bytes,4,opt,name=end_point,json=endPoint,proto3" json:"end_point,omitempty"`
-	// Price — стоимость поездки в целых рублях.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the user requesting the trip.
+	UserId string `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// The identifier of the driver assigned to the trip.
+	DriverId string `protobuf:"bytes,2,opt,name=driver_id,json=driverId,proto3" json:"driver_id,omitempty"`
+	// The trip's starting point.
+	StartPoint *Coordinates `protobuf:"bytes,3,opt,name=start_point,json=startPoint,proto3" json:"start_point,omitempty"`
+	// The trip's destination.
+	EndPoint *Coordinates `protobuf:"bytes,4,opt,name=end_point,json=endPoint,proto3" json:"end_point,omitempty"`
+	// The trip price in whole rubles. A value of `0` is allowed.
 	Price         int64 `protobuf:"varint,5,opt,name=price,proto3" json:"price,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -393,10 +414,11 @@ func (x *CreateTripRequest) GetPrice() int64 {
 	return 0
 }
 
-// GetTripRequest идентифицирует запрашиваемую поездку.
+// Identifies the trip to retrieve.
 type GetTripRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TripId        string                 `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the trip to retrieve.
+	TripId        string `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -438,10 +460,11 @@ func (x *GetTripRequest) GetTripId() string {
 	return ""
 }
 
-// FinishTripRequest идентифицирует завершаемую поездку.
+// Identifies the trip to finish.
 type FinishTripRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TripId        string                 `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the trip to finish.
+	TripId        string `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -483,12 +506,14 @@ func (x *FinishTripRequest) GetTripId() string {
 	return ""
 }
 
-// AddPositionRequest содержит новую точку маршрута поездки.
+// Contains a new recorded position for a trip.
 type AddPositionRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	TripId      string                 `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
-	Coordinates *Coordinates           `protobuf:"bytes,2,opt,name=coordinates,proto3" json:"coordinates,omitempty"`
-	// RecordedAt — время фиксации координат на мобильном устройстве.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the trip receiving the position.
+	TripId string `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
+	// The recorded geographic coordinates.
+	Coordinates *Coordinates `protobuf:"bytes,2,opt,name=coordinates,proto3" json:"coordinates,omitempty"`
+	// The time when the coordinates were recorded on the client device.
 	RecordedAt    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -545,14 +570,16 @@ func (x *AddPositionRequest) GetRecordedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// ListPositionsRequest задаёт выборку точек маршрута поездки.
+// Specifies which recorded positions to list for a trip.
 type ListPositionsRequest struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	TripId string                 `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
-	// From и To ограничивают выборку по времени фиксации координат.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the trip whose positions are requested.
+	TripId string `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
+	// The inclusive lower bound for `recorded_at`.
 	From *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
-	To   *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
-	// Limit ограничивает максимальное количество возвращаемых точек.
+	// The inclusive upper bound for `recorded_at`.
+	To *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
+	// The maximum number of positions to return. A value of `0` means no explicit limit.
 	Limit         int32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -616,10 +643,11 @@ func (x *ListPositionsRequest) GetLimit() int32 {
 	return 0
 }
 
-// ListPositionsResponse содержит точки маршрута поездки.
+// Contains recorded positions of a trip.
 type ListPositionsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Positions     []*Position            `protobuf:"bytes,1,rep,name=positions,proto3" json:"positions,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The recorded positions in chronological order.
+	Positions     []*Position `protobuf:"bytes,1,rep,name=positions,proto3" json:"positions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -661,10 +689,11 @@ func (x *ListPositionsResponse) GetPositions() []*Position {
 	return nil
 }
 
-// WatchTripPositionsRequest идентифицирует поездку для подписки.
+// Identifies the trip whose newly recorded positions should be streamed.
 type WatchTripPositionsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TripId        string                 `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the trip to watch.
+	TripId        string `protobuf:"bytes,1,opt,name=trip_id,json=tripId,proto3" json:"trip_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -710,70 +739,70 @@ var File_trip_v1_trip_service_proto protoreflect.FileDescriptor
 
 const file_trip_v1_trip_service_proto_rawDesc = "" +
 	"\n" +
-	"\x1atrip/v1/trip_service.proto\x12\x0etripgo.trip.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"G\n" +
-	"\vCoordinates\x12\x1a\n" +
-	"\blatitude\x18\x01 \x01(\x01R\blatitude\x12\x1c\n" +
-	"\tlongitude\x18\x02 \x01(\x01R\tlongitude\"\xaf\x04\n" +
-	"\x04Trip\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
+	"\x1atrip/v1/trip_service.proto\x12\x0etripgo.trip.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"S\n" +
+	"\vCoordinates\x12 \n" +
+	"\blatitude\x18\x01 \x01(\x01B\x04\xe2A\x01\x01R\blatitude\x12\"\n" +
+	"\tlongitude\x18\x02 \x01(\x01B\x04\xe2A\x01\x01R\tlongitude\"\xcd\x04\n" +
+	"\x04Trip\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xe2A\x01\x03R\x02id\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tdriver_id\x18\x03 \x01(\tR\bdriverId\x12<\n" +
 	"\vstart_point\x18\x04 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesR\n" +
 	"startPoint\x128\n" +
 	"\tend_point\x18\x05 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesR\bendPoint\x12\x14\n" +
-	"\x05price\x18\x06 \x01(\x03R\x05price\x127\n" +
-	"\x06status\x18\a \x01(\x0e2\x1f.tripgo.trip.v1.Trip.TripStatusR\x06status\x129\n" +
+	"\x05price\x18\x06 \x01(\x03R\x05price\x12=\n" +
+	"\x06status\x18\a \x01(\x0e2\x1f.tripgo.trip.v1.Trip.TripStatusB\x04\xe2A\x01\x03R\x06status\x12?\n" +
 	"\n" +
-	"started_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
-	"\vfinished_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"finishedAt\x12D\n" +
+	"started_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\tstartedAt\x12A\n" +
+	"\vfinished_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"finishedAt\x12J\n" +
 	"\x10last_position_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\x0elastPositionAt\"\\\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\x0elastPositionAt\"\\\n" +
 	"\n" +
 	"TripStatus\x12\x1b\n" +
 	"\x17TRIP_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12TRIP_STATUS_ACTIVE\x10\x01\x12\x19\n" +
-	"\x15TRIP_STATUS_COMPLETED\x10\x02\"\xaf\x01\n" +
-	"\bPosition\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x17\n" +
+	"\x15TRIP_STATUS_COMPLETED\x10\x02\"\xb5\x01\n" +
+	"\bPosition\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\x03B\x04\xe2A\x01\x03R\x02id\x12\x17\n" +
 	"\atrip_id\x18\x02 \x01(\tR\x06tripId\x12=\n" +
 	"\vcoordinates\x18\x03 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesR\vcoordinates\x12;\n" +
 	"\vrecorded_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"recordedAt\"\xd7\x01\n" +
-	"\x11CreateTripRequest\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1b\n" +
-	"\tdriver_id\x18\x02 \x01(\tR\bdriverId\x12<\n" +
-	"\vstart_point\x18\x03 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesR\n" +
-	"startPoint\x128\n" +
-	"\tend_point\x18\x04 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesR\bendPoint\x12\x14\n" +
-	"\x05price\x18\x05 \x01(\x03R\x05price\")\n" +
-	"\x0eGetTripRequest\x12\x17\n" +
-	"\atrip_id\x18\x01 \x01(\tR\x06tripId\",\n" +
-	"\x11FinishTripRequest\x12\x17\n" +
-	"\atrip_id\x18\x01 \x01(\tR\x06tripId\"\xa9\x01\n" +
-	"\x12AddPositionRequest\x12\x17\n" +
-	"\atrip_id\x18\x01 \x01(\tR\x06tripId\x12=\n" +
-	"\vcoordinates\x18\x02 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesR\vcoordinates\x12;\n" +
-	"\vrecorded_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"recordedAt\"\xa1\x01\n" +
-	"\x14ListPositionsRequest\x12\x17\n" +
-	"\atrip_id\x18\x01 \x01(\tR\x06tripId\x12.\n" +
-	"\x04from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
-	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\x05R\x05limit\"O\n" +
+	"recordedAt\"\xf5\x01\n" +
+	"\x11CreateTripRequest\x12\x1d\n" +
+	"\auser_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06userId\x12!\n" +
+	"\tdriver_id\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\bdriverId\x12B\n" +
+	"\vstart_point\x18\x03 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesB\x04\xe2A\x01\x02R\n" +
+	"startPoint\x12>\n" +
+	"\tend_point\x18\x04 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesB\x04\xe2A\x01\x02R\bendPoint\x12\x1a\n" +
+	"\x05price\x18\x05 \x01(\x03B\x04\xe2A\x01\x01R\x05price\"/\n" +
+	"\x0eGetTripRequest\x12\x1d\n" +
+	"\atrip_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06tripId\"2\n" +
+	"\x11FinishTripRequest\x12\x1d\n" +
+	"\atrip_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06tripId\"\xbb\x01\n" +
+	"\x12AddPositionRequest\x12\x1d\n" +
+	"\atrip_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06tripId\x12C\n" +
+	"\vcoordinates\x18\x02 \x01(\v2\x1b.tripgo.trip.v1.CoordinatesB\x04\xe2A\x01\x02R\vcoordinates\x12A\n" +
+	"\vrecorded_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x02R\n" +
+	"recordedAt\"\xb9\x01\n" +
+	"\x14ListPositionsRequest\x12\x1d\n" +
+	"\atrip_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06tripId\x124\n" +
+	"\x04from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x01R\x04from\x120\n" +
+	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x01R\x02to\x12\x1a\n" +
+	"\x05limit\x18\x04 \x01(\x05B\x04\xe2A\x01\x01R\x05limit\"O\n" +
 	"\x15ListPositionsResponse\x126\n" +
-	"\tpositions\x18\x01 \x03(\v2\x18.tripgo.trip.v1.PositionR\tpositions\"4\n" +
-	"\x19WatchTripPositionsRequest\x12\x17\n" +
-	"\atrip_id\x18\x01 \x01(\tR\x06tripId2\xe4\x03\n" +
-	"\vTripService\x12E\n" +
+	"\tpositions\x18\x01 \x03(\v2\x18.tripgo.trip.v1.PositionR\tpositions\":\n" +
+	"\x19WatchTripPositionsRequest\x12\x1d\n" +
+	"\atrip_id\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06tripId2\xc2\x05\n" +
+	"\vTripService\x12[\n" +
 	"\n" +
-	"CreateTrip\x12!.tripgo.trip.v1.CreateTripRequest\x1a\x14.tripgo.trip.v1.Trip\x12?\n" +
-	"\aGetTrip\x12\x1e.tripgo.trip.v1.GetTripRequest\x1a\x14.tripgo.trip.v1.Trip\x12E\n" +
+	"CreateTrip\x12!.tripgo.trip.v1.CreateTripRequest\x1a\x14.tripgo.trip.v1.Trip\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/trips\x12\\\n" +
+	"\aGetTrip\x12\x1e.tripgo.trip.v1.GetTripRequest\x1a\x14.tripgo.trip.v1.Trip\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/trips/{trip_id}\x12l\n" +
 	"\n" +
-	"FinishTrip\x12!.tripgo.trip.v1.FinishTripRequest\x1a\x14.tripgo.trip.v1.Trip\x12K\n" +
-	"\vAddPosition\x12\".tripgo.trip.v1.AddPositionRequest\x1a\x18.tripgo.trip.v1.Position\x12\\\n" +
-	"\rListPositions\x12$.tripgo.trip.v1.ListPositionsRequest\x1a%.tripgo.trip.v1.ListPositionsResponse\x12[\n" +
-	"\x12WatchTripPositions\x12).tripgo.trip.v1.WatchTripPositionsRequest\x1a\x18.tripgo.trip.v1.Position0\x01BIZGgithub.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1;tripv1b\x06proto3"
+	"FinishTrip\x12!.tripgo.trip.v1.FinishTripRequest\x1a\x14.tripgo.trip.v1.Trip\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/trips/{trip_id}:finish\x12y\n" +
+	"\vAddPosition\x12\".tripgo.trip.v1.AddPositionRequest\x1a\x18.tripgo.trip.v1.Position\",\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/trips/{trip_id}/positions:add\x12\x83\x01\n" +
+	"\rListPositions\x12$.tripgo.trip.v1.ListPositionsRequest\x1a%.tripgo.trip.v1.ListPositionsResponse\"%\x82\xd3\xe4\x93\x02\x1f\x12\x1d/v1/trips/{trip_id}/positions\x12\x88\x01\n" +
+	"\x12WatchTripPositions\x12).tripgo.trip.v1.WatchTripPositionsRequest\x1a\x18.tripgo.trip.v1.Position\"+\x82\xd3\xe4\x93\x02%\x12#/v1/trips/{trip_id}/positions:watch0\x01BIZGgithub.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1;tripv1b\x06proto3"
 
 var (
 	file_trip_v1_trip_service_proto_rawDescOnce sync.Once

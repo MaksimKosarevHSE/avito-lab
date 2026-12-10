@@ -13,7 +13,7 @@ POSITION_STREAM_BUFFER_SIZE ?= 256
 
 PROTO_ROOT := contracts/proto
 PROTO_OUT := internal/generated
-PROTO_FILES := $(shell find $(PROTO_ROOT) -type f -name '*.proto' | sort)
+PROTO_FILES := $(PROTO_ROOT)/push/v1/push.proto $(PROTO_ROOT)/trip/v1/trip_service.proto
 
 export HTTP_ADDR GRPC_ADDR LOG_LEVEL SHUTDOWN_TIMEOUT
 export HTTP_READ_TIMEOUT HTTP_READ_HEADER_TIMEOUT HTTP_WRITE_TIMEOUT HTTP_IDLE_TIMEOUT

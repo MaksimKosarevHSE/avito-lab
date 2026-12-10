@@ -2,122 +2,195 @@ syntax = "proto3";
 
 package tripgo.trip.v1;
 
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1;tripv1";
 
-// TripService управляет поездками и записанными точками их маршрутов.
+// Manages trips and their recorded positions.
 service TripService {
-  // CreateTrip создаёт новую активную поездку.
-  rpc CreateTrip(CreateTripRequest) returns (Trip);
+  // Creates an active trip.
+  rpc CreateTrip(CreateTripRequest) returns (Trip) {
+    option (google.api.http) = {
+      post: "/v1/trips"
+      body: "*"
+    };
+  }
 
-  // GetTrip возвращает поездку по идентификатору.
-  rpc GetTrip(GetTripRequest) returns (Trip);
+  // Gets a trip by its identifier.
+  rpc GetTrip(GetTripRequest) returns (Trip) {
+    option (google.api.http) = {
+      get: "/v1/trips/{trip_id}"
+    };
+  }
 
-  // FinishTrip завершает активную поездку.
-  rpc FinishTrip(FinishTripRequest) returns (Trip);
+  // Finishes an active trip.
+  rpc FinishTrip(FinishTripRequest) returns (Trip) {
+    option (google.api.http) = {
+      post: "/v1/trips/{trip_id}:finish"
+      body: "*"
+    };
+  }
 
-  // AddPosition сохраняет очередную точку маршрута поездки.
-  rpc AddPosition(AddPositionRequest) returns (Position);
+  // Adds a recorded position to a trip.
+  rpc AddPosition(AddPositionRequest) returns (Position) {
+    option (google.api.http) = {
+      post: "/v1/trips/{trip_id}/positions:add"
+      body: "*"
+    };
+  }
 
-  // ListPositions возвращает точки маршрута в хронологическом порядке.
-  rpc ListPositions(ListPositionsRequest) returns (ListPositionsResponse);
+  // Lists a trip's recorded positions in chronological order.
+  rpc ListPositions(ListPositionsRequest) returns (ListPositionsResponse) {
+    option (google.api.http) = {
+      get: "/v1/trips/{trip_id}/positions"
+    };
+  }
 
-  // WatchTripPositions передаёт новые точки маршрута по мере их сохранения.
-  rpc WatchTripPositions(WatchTripPositionsRequest) returns (stream Position);
+  // Streams newly recorded positions for a trip.
+  rpc WatchTripPositions(WatchTripPositionsRequest) returns (stream Position) {
+    option (google.api.http) = {
+      get: "/v1/trips/{trip_id}/positions:watch"
+    };
+  }
 }
 
-// Coordinates задаёт географические координаты в градусах.
+// Represents geographic coordinates in degrees.
 message Coordinates {
-  // Latitude находится в диапазоне от -90 до 90.
-  double latitude = 1;
+  // The latitude in the inclusive range `[-90, 90]`.
+  double latitude = 1 [(google.api.field_behavior) = OPTIONAL];
 
-  // Longitude находится в диапазоне от -180 до 180.
-  double longitude = 2;
+  // The longitude in the inclusive range `[-180, 180]`.
+  double longitude = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// Trip представляет поездку вместе с её текущим состоянием.
+// Represents a trip and its current state.
 message Trip {
-  // TripStatus описывает состояние поездки.
+  // Describes the current state of a trip.
   enum TripStatus {
+    // The trip status is unspecified.
     TRIP_STATUS_UNSPECIFIED = 0;
+
+    // The trip is active and accepts new positions.
     TRIP_STATUS_ACTIVE = 1;
+
+    // The trip has been completed.
     TRIP_STATUS_COMPLETED = 2;
   }
 
-  string id = 1;
+  // The server-assigned trip identifier.
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The identifier of the user who requested the trip.
   string user_id = 2;
+
+  // The identifier of the driver assigned to the trip.
   string driver_id = 3;
+
+  // The trip's starting point.
   Coordinates start_point = 4;
+
+  // The trip's destination.
   Coordinates end_point = 5;
 
-  // Price — стоимость поездки в целых рублях.
+  // The trip price in whole rubles.
   int64 price = 6;
-  TripStatus status = 7;
 
-  google.protobuf.Timestamp started_at = 8;
-  google.protobuf.Timestamp finished_at = 9;
-  google.protobuf.Timestamp last_position_at = 10;
+  // The current trip status.
+  TripStatus status = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The time when the trip was started.
+  google.protobuf.Timestamp started_at = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The time when the trip was finished. Unset while the trip is active.
+  google.protobuf.Timestamp finished_at = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The time of the most recently recorded position.
+  // Unset if no positions have been recorded.
+  google.protobuf.Timestamp last_position_at = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// Position представляет сохранённую точку маршрута поездки.
+// Represents a recorded position of a trip.
 message Position {
-  int64 id = 1;
+  // The server-assigned position identifier.
+  int64 id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The identifier of the trip to which the position belongs.
   string trip_id = 2;
+
+  // The recorded geographic coordinates.
   Coordinates coordinates = 3;
 
-  // RecordedAt — время фиксации координат на мобильном устройстве.
+  // The time when the coordinates were recorded on the client device.
   google.protobuf.Timestamp recorded_at = 4;
 }
 
-// CreateTripRequest содержит данные для создания поездки.
+// Contains the data required to create a trip.
 message CreateTripRequest {
-  string user_id = 1;
-  string driver_id = 2;
-  Coordinates start_point = 3;
-  Coordinates end_point = 4;
+  // The identifier of the user requesting the trip.
+  string user_id = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // Price — стоимость поездки в целых рублях.
-  int64 price = 5;
+  // The identifier of the driver assigned to the trip.
+  string driver_id = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // The trip's starting point.
+  Coordinates start_point = 3 [(google.api.field_behavior) = REQUIRED];
+
+  // The trip's destination.
+  Coordinates end_point = 4 [(google.api.field_behavior) = REQUIRED];
+
+  // The trip price in whole rubles. A value of `0` is allowed.
+  int64 price = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// GetTripRequest идентифицирует запрашиваемую поездку.
+// Identifies the trip to retrieve.
 message GetTripRequest {
-  string trip_id = 1;
+  // The identifier of the trip to retrieve.
+  string trip_id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
-// FinishTripRequest идентифицирует завершаемую поездку.
+// Identifies the trip to finish.
 message FinishTripRequest {
-  string trip_id = 1;
+  // The identifier of the trip to finish.
+  string trip_id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
-// AddPositionRequest содержит новую точку маршрута поездки.
+// Contains a new recorded position for a trip.
 message AddPositionRequest {
-  string trip_id = 1;
-  Coordinates coordinates = 2;
+  // The identifier of the trip receiving the position.
+  string trip_id = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // RecordedAt — время фиксации координат на мобильном устройстве.
-  google.protobuf.Timestamp recorded_at = 3;
+  // The recorded geographic coordinates.
+  Coordinates coordinates = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // The time when the coordinates were recorded on the client device.
+  google.protobuf.Timestamp recorded_at = 3 [(google.api.field_behavior) = REQUIRED];
 }
 
-// ListPositionsRequest задаёт выборку точек маршрута поездки.
+// Specifies which recorded positions to list for a trip.
 message ListPositionsRequest {
-  string trip_id = 1;
+  // The identifier of the trip whose positions are requested.
+  string trip_id = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // From и To ограничивают выборку по времени фиксации координат.
-  google.protobuf.Timestamp from = 2;
-  google.protobuf.Timestamp to = 3;
+  // The inclusive lower bound for `recorded_at`.
+  google.protobuf.Timestamp from = 2 [(google.api.field_behavior) = OPTIONAL];
 
-  // Limit ограничивает максимальное количество возвращаемых точек.
-  int32 limit = 4;
+  // The inclusive upper bound for `recorded_at`.
+  google.protobuf.Timestamp to = 3 [(google.api.field_behavior) = OPTIONAL];
+
+  // The maximum number of positions to return. A value of `0` means no explicit limit.
+  int32 limit = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// ListPositionsResponse содержит точки маршрута поездки.
+// Contains recorded positions of a trip.
 message ListPositionsResponse {
+  // The recorded positions in chronological order.
   repeated Position positions = 1;
 }
 
-// WatchTripPositionsRequest идентифицирует поездку для подписки.
+// Identifies the trip whose newly recorded positions should be streamed.
 message WatchTripPositionsRequest {
-  string trip_id = 1;
+  // The identifier of the trip to watch.
+  string trip_id = 1 [(google.api.field_behavior) = REQUIRED];
 }
