@@ -141,7 +141,7 @@ func (c *Consumer) processPartition(ctx context.Context, partition kgo.FetchTopi
 			break
 		}
 
-		if !c.processRecord(ctx, record) {
+		if !c.processRecord(record) {
 			result.recordToRetry = record
 			return result
 		}
@@ -160,15 +160,10 @@ const (
 	ProcessResultDLQ       ProcessResult = "dlq"
 )
 
-func (c *Consumer) processRecord(parentCtx context.Context, record *kgo.Record) bool {
+func (c *Consumer) processRecord(record *kgo.Record) bool {
 	ctx, span := c.client.ProcessSpan(record)
 	defer span.End()
-	ctx, cancel := context.WithCancel(ctx)
-	stopCancel := context.AfterFunc(parentCtx, cancel)
-	defer func() {
-		stopCancel()
-		cancel()
-	}()
+	ctx = context.WithoutCancel(ctx)
 
 	command, err := DecodeCreateTripCommand(record.Value)
 
