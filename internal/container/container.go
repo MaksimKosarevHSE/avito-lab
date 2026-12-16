@@ -22,6 +22,7 @@ import (
 	"github.com/MaksimKosarevHSE/avito-lab/api"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/config"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/consumer/tripcommands"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	pushgrpc "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push/grpc"
 	pushhttp "github.com/MaksimKosarevHSE/avito-lab/internal/gateway/push/http"
 	tripv1 "github.com/MaksimKosarevHSE/avito-lab/internal/generated/trip/v1"
@@ -253,6 +254,7 @@ func New(
 	)
 
 	pubSubBroker := pubsubbroker.NewSimplePubSubBroker(int(cfg.Position.StreamBufferSize))
+	positionTripLocker := &triplock.Locker{}
 	messagingMetrics, err := messagingmetrics.NewMessagingMetrics(
 		providers.Metrics.Meter(serviceName + "/messaging"),
 	)
@@ -281,6 +283,7 @@ func New(
 		positionQueue,
 		positionMetrics,
 		pubSubBroker,
+		positionTripLocker,
 		logger,
 	)
 
@@ -297,6 +300,7 @@ func New(
 		txManager,
 		repository,
 		pubSubBroker,
+		positionTripLocker,
 		logger,
 		finish.WithMetrics(tripMetrics),
 		finish.WithTripCompletedPublisher(tripCompletedPublisher),

@@ -3,6 +3,7 @@ package position
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
@@ -11,16 +12,30 @@ import (
 	"github.com/MaksimKosarevHSE/avito-lab/internal/infra/postgres"
 )
 
-func (r *Repository) GetListByTripID(ctx context.Context, tripId uuid.UUID) ([]position.Position, error) {
-	query, args, err := r.builder.
+func (r *Repository) GetListByTripID(ctx context.Context, tripID uuid.UUID, filter position.ListFilter) ([]position.Position, error) {
+	builder := r.builder.
 		Select(positionColumns...).
 		From(positionsTable).
-		Where(squirrel.Eq{tripIDColumn: tripId}).
+		Where(squirrel.Eq{tripIDColumn: tripID}).
 		OrderBy(
 			recordedAtColumn+" ASC",
 			idColumn+" ASC",
-		).
-		ToSql()
+		)
+	if filter.From != nil {
+		from := filter.From.Truncate(time.Microsecond)
+		if from.Before(*filter.From) {
+			from = from.Add(time.Microsecond)
+		}
+		builder = builder.Where(squirrel.GtOrEq{recordedAtColumn: from})
+	}
+	if filter.To != nil {
+		builder = builder.Where(squirrel.LtOrEq{recordedAtColumn: filter.To.Truncate(time.Microsecond)})
+	}
+	if filter.Limit > 0 {
+		builder = builder.Limit(filter.Limit)
+	}
+
+	query, args, err := builder.ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build list positions query: %w", err)
 	}

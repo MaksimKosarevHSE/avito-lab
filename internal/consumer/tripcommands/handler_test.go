@@ -29,11 +29,11 @@ func TestHandlerCreatesTripAndStoresCommand(t *testing.T) {
 	assert.Equal(t, tripcreate.CreateInput{
 		UserID:         command.UserID,
 		DriverID:       command.DriverID,
-		StartLatitude:  command.StartPoint.Latitude,
-		StartLongitude: command.StartPoint.Longitude,
-		EndLatitude:    command.EndPoint.Latitude,
-		EndLongitude:   command.EndPoint.Longitude,
-		Price:          command.Price,
+		StartLatitude:  *command.StartPoint.Latitude,
+		StartLongitude: *command.StartPoint.Longitude,
+		EndLatitude:    *command.EndPoint.Latitude,
+		EndLongitude:   *command.EndPoint.Longitude,
+		Price:          *command.Price,
 	}, creator.input)
 	assert.Equal(t, command.CommandID, repository.createdCommandID)
 	assert.Equal(t, createdTripID, repository.createdTripID)
@@ -53,19 +53,23 @@ func TestHandlerIgnoresProcessedCommand(t *testing.T) {
 }
 
 func validCommand() createTripCommand {
+	var zeroCoordinate float64
+	var zeroPrice int64
+	endLatitude, endLongitude := 55.80, 37.70
+
 	return createTripCommand{
 		CommandID: uuid.New(),
 		UserID:    uuid.New(),
 		DriverID:  uuid.New(),
 		StartPoint: &coordinates{
-			Latitude:  55.75,
-			Longitude: 37.62,
+			Latitude:  &zeroCoordinate,
+			Longitude: &zeroCoordinate,
 		},
 		EndPoint: &coordinates{
-			Latitude:  55.80,
-			Longitude: 37.70,
+			Latitude:  &endLatitude,
+			Longitude: &endLongitude,
 		},
-		Price:    1000,
+		Price:    &zeroPrice,
 		IssuedAt: time.Now().UTC(),
 	}
 }

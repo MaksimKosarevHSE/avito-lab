@@ -11,5 +11,5 @@ import (
 )
 
 type positionGetter interface {
-	GetList(ctx context.Context, tripID uuid.UUID) ([]position.Position, error)
+	GetList(ctx context.Context, tripID uuid.UUID, filter position.ListFilter) ([]position.Position, error)
 }

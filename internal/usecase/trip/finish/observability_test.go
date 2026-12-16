@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/finish"
 )
@@ -44,6 +45,7 @@ func TestService_TripCompletedMetricFollowsTransactionResult(t *testing.T) {
 				txManager,
 				repository,
 				&noopBroker{},
+				&triplock.Locker{},
 				slog.New(slog.DiscardHandler),
 				finish.WithMetrics(metrics),
 			)
@@ -79,6 +81,7 @@ func TestService_FinishSucceedsWhenEventPublishingFails(t *testing.T) {
 		f.TxManager,
 		f.Repository,
 		&noopBroker{},
+		&triplock.Locker{},
 		slog.New(slog.DiscardHandler),
 		finish.WithTripCompletedPublisher(publisher),
 	)

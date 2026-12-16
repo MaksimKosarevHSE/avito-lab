@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	gomock "go.uber.org/mock/gomock"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/finish"
 )
@@ -30,7 +31,7 @@ func NewFixture(t *testing.T) *fixture {
 	ctrl := gomock.NewController(t)
 	repository := NewMockTripRepository(ctrl)
 	txManager := NewMockTxManager(ctrl)
-	service := finish.NewService(txManager, repository, &noopBroker{}, slog.New(slog.DiscardHandler))
+	service := finish.NewService(txManager, repository, &noopBroker{}, &triplock.Locker{}, slog.New(slog.DiscardHandler))
 
 	time := time.Now()
 	trip := trip.Trip{

@@ -26,10 +26,10 @@ func (h *Handler) ListPositions(
 		return nil, domainerror.ToProtoError(err)
 	}
 
-	positions, err := h.service.GetList(ctx, tripID)
+	positions, err := h.service.GetList(ctx, tripID, filter)
 	if err != nil {
 		return nil, domainerror.ToProtoError(err)
 	}
 
-	return toProtoResponse(positions, filter), nil
+	return toProtoResponse(positions), nil
 }

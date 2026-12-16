@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
 	positionrepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/position"
 	triprepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
@@ -42,6 +43,7 @@ func NewApp(t testing.TB) *App {
 			noopCanceller{},
 			noopMetrics{},
 			&noopBroker{},
+			&triplock.Locker{},
 			slog.New(slog.DiscardHandler),
 		),
 	}

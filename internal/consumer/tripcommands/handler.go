@@ -72,9 +72,20 @@ func toCreateInput(command createTripCommand) (tripcreate.CreateInput, error) {
 
 	case command.StartPoint == nil:
 		return tripcreate.CreateInput{}, errors.New("start_point is required")
+	case command.StartPoint.Latitude == nil:
+		return tripcreate.CreateInput{}, errors.New("start_point.latitude is required")
+	case command.StartPoint.Longitude == nil:
+		return tripcreate.CreateInput{}, errors.New("start_point.longitude is required")
 
 	case command.EndPoint == nil:
 		return tripcreate.CreateInput{}, errors.New("end_point is required")
+	case command.EndPoint.Latitude == nil:
+		return tripcreate.CreateInput{}, errors.New("end_point.latitude is required")
+	case command.EndPoint.Longitude == nil:
+		return tripcreate.CreateInput{}, errors.New("end_point.longitude is required")
+
+	case command.Price == nil:
+		return tripcreate.CreateInput{}, errors.New("price is required")
 
 	case command.IssuedAt.IsZero():
 		return tripcreate.CreateInput{}, errors.New("issued_at is required")
@@ -83,10 +94,10 @@ func toCreateInput(command createTripCommand) (tripcreate.CreateInput, error) {
 	return tripcreate.CreateInput{
 		UserID:         command.UserID,
 		DriverID:       command.DriverID,
-		StartLatitude:  command.StartPoint.Latitude,
-		StartLongitude: command.StartPoint.Longitude,
-		EndLatitude:    command.EndPoint.Latitude,
-		EndLongitude:   command.EndPoint.Longitude,
-		Price:          command.Price,
+		StartLatitude:  *command.StartPoint.Latitude,
+		StartLongitude: *command.StartPoint.Longitude,
+		EndLatitude:    *command.EndPoint.Latitude,
+		EndLongitude:   *command.EndPoint.Longitude,
+		Price:          *command.Price,
 	}, nil
 }

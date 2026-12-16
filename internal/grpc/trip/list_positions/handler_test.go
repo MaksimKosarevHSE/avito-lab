@@ -19,7 +19,7 @@ import (
 	grpclistpositions "github.com/MaksimKosarevHSE/avito-lab/internal/grpc/trip/list_positions"
 )
 
-func TestHandler_ListPositions_AppliesFilters(t *testing.T) {
+func TestHandler_ListPositions_PassesFilters(t *testing.T) {
 	t.Parallel()
 
 	controller := gomock.NewController(t)
@@ -28,15 +28,17 @@ func TestHandler_ListPositions_AppliesFilters(t *testing.T) {
 
 	tripID := uuid.New()
 	baseTime := time.Date(2026, time.December, 4, 14, 0, 0, 0, time.UTC)
-	service.EXPECT().GetList(gomock.Any(), tripID).Return([]position.Position{
-		{ID: 1, TripID: tripID, RecordedAt: baseTime.Add(-time.Minute)},
+	endTime := baseTime.Add(time.Minute)
+	service.EXPECT().GetList(gomock.Any(), tripID, position.ListFilter{
+		From: &baseTime, To: &endTime, Limit: 1,
+	}).Return([]position.Position{
 		{ID: 2, TripID: tripID, RecordedAt: baseTime},
-		{ID: 3, TripID: tripID, RecordedAt: baseTime.Add(time.Minute)},
 	}, nil)
 
 	response, err := handler.ListPositions(context.Background(), &tripv1.ListPositionsRequest{
 		TripId: tripID.String(),
 		From:   timestamppb.New(baseTime),
+		To:     timestamppb.New(endTime),
 		Limit:  1,
 	})
 
@@ -82,7 +84,7 @@ func TestHandler_ListPositions_MapsServiceErrors(t *testing.T) {
 			handler := grpclistpositions.New(service)
 			tripID := uuid.New()
 
-			service.EXPECT().GetList(gomock.Any(), tripID).Return(nil, tt.serviceErr)
+			service.EXPECT().GetList(gomock.Any(), tripID, position.ListFilter{}).Return(nil, tt.serviceErr)
 
 			_, err := handler.ListPositions(context.Background(), &tripv1.ListPositionsRequest{
 				TripId: tripID.String(),

@@ -12,6 +12,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+const publishTimeout = 3 * time.Second
+
 type Producer struct {
 	client  *kgo.Client
 	metrics publishMetrics
@@ -42,6 +44,7 @@ func NewProducerClient(
 
 	client, err := kgo.NewClient(
 		kgo.SeedBrokers(brokers...),
+		kgo.RecordDeliveryTimeout(publishTimeout),
 		kgo.WithHooks(kotelService.Hooks()...),
 	)
 	if err != nil {
@@ -60,11 +63,20 @@ func (p *Producer) Produce(ctx context.Context, record *kgo.Record) error {
 		p.metrics.RecordPublishDuration(ctx, record.Topic, time.Since(startedAt))
 	}()
 
-	if err := p.client.ProduceSync(ctx, record).FirstErr(); err != nil {
-		return err
-	}
+	publishCtx, cancel := context.WithTimeout(ctx, publishTimeout)
+	defer cancel()
 
-	return nil
+	result := make(chan error, 1)
+	p.client.Produce(publishCtx, record, func(_ *kgo.Record, err error) {
+		result <- err
+	})
+
+	select {
+	case err := <-result:
+		return err
+	case <-publishCtx.Done():
+		return publishCtx.Err()
+	}
 }
 
 func (p *Producer) Close() {

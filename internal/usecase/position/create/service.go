@@ -19,6 +19,7 @@ type Service struct {
 	positionPushCanceller positionPushCanceller
 	positionMetrics       positionSaveMetrics
 	positionBroker        positionBroker
+	tripLocker            tripLocker
 	logger                *slog.Logger
 }
 
@@ -29,6 +30,7 @@ func NewService(
 	positionPushCanceller positionPushCanceller,
 	positionMetrics positionSaveMetrics,
 	positionBroker positionBroker,
+	tripLocker tripLocker,
 	logger *slog.Logger,
 ) *Service {
 	return &Service{
@@ -38,6 +40,7 @@ func NewService(
 		positionPushCanceller: positionPushCanceller,
 		positionMetrics:       positionMetrics,
 		positionBroker:        positionBroker,
+		tripLocker:            tripLocker,
 		logger:                logger,
 	}
 }
@@ -71,8 +74,13 @@ func (s *Service) Create(ctx context.Context, input Input) (position.Position, e
 		return position.Position{}, err
 	}
 
-	var createResult position.Position
+	unlock, err := s.tripLocker.Lock(ctx, value.TripID)
+	if err != nil {
+		return position.Position{}, err
+	}
+	defer unlock()
 
+	var createResult position.Position
 	err = s.txManager.Do(ctx, func(ctx context.Context) error {
 		currTrip, err := s.tripRepository.GetByIDForUpdate(ctx, value.TripID)
 		if err != nil {

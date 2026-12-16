@@ -12,11 +12,11 @@ type createTripCommand struct {
 	DriverID   uuid.UUID    `json:"driver_id"`
 	StartPoint *coordinates `json:"start_point"`
 	EndPoint   *coordinates `json:"end_point"`
-	Price      int64        `json:"price"`
+	Price      *int64       `json:"price"`
 	IssuedAt   time.Time    `json:"issued_at"`
 }
 
 type coordinates struct {
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
 }

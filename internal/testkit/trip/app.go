@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	triprepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/testkit"
 	tripcreate "github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/create"
@@ -41,6 +42,7 @@ func NewApp(t testing.TB) *App {
 			postgres.TxManager,
 			repository,
 			&noopBroker{},
+			&triplock.Locker{},
 			slog.New(slog.DiscardHandler),
 		),
 		GetService: tripget.NewService(repository),

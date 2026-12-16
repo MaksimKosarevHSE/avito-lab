@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/MaksimKosarevHSE/avito-lab/api"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/http/common"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/http/domainerror"
 )
@@ -28,7 +29,7 @@ func New(
 }
 
 func (h *Handler) ListTripPositions(w http.ResponseWriter, r *http.Request, tripID api.TripId) {
-	positions, err := h.positionGetter.GetList(r.Context(), tripID)
+	positions, err := h.positionGetter.GetList(r.Context(), tripID, position.ListFilter{})
 	if err != nil {
 		h.problems.Write(w, r, err)
 		return

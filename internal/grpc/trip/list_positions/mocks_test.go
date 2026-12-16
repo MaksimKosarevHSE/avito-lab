@@ -43,16 +43,16 @@ func (m *MockpositionGetter) EXPECT() *MockpositionGetterMockRecorder {
 }
 
 // GetList mocks base method.
-func (m *MockpositionGetter) GetList(ctx context.Context, tripID uuid.UUID) ([]position.Position, error) {
+func (m *MockpositionGetter) GetList(ctx context.Context, tripID uuid.UUID, filter position.ListFilter) ([]position.Position, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetList", ctx, tripID)
+	ret := m.ctrl.Call(m, "GetList", ctx, tripID, filter)
 	ret0, _ := ret[0].([]position.Position)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetList indicates an expected call of GetList.
-func (mr *MockpositionGetterMockRecorder) GetList(ctx, tripID any) *gomock.Call {
+func (mr *MockpositionGetterMockRecorder) GetList(ctx, tripID, filter any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetList", reflect.TypeOf((*MockpositionGetter)(nil).GetList), ctx, tripID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetList", reflect.TypeOf((*MockpositionGetter)(nil).GetList), ctx, tripID, filter)
 }

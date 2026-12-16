@@ -2,6 +2,7 @@ package tripcommands
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -25,7 +26,7 @@ func (p *DLQPublisher) Publish(ctx context.Context, original *kgo.Record, reason
 		Topic:   p.topic,
 		Key:     original.Key,
 		Value:   original.Value,
-		Headers: original.Headers,
+		Headers: slices.Clone(original.Headers),
 	}
 
 	record.Headers = append(

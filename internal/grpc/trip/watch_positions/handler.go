@@ -39,7 +39,8 @@ func (h *Handler) WatchTripPositions(
 	}
 	defer subscription.Cancel()
 
-	currentTrip, err := h.tripService.Get(stream.Context(), tripID)
+	ctx := stream.Context()
+	currentTrip, err := h.tripService.Get(ctx, tripID)
 	if err != nil {
 		return domainerror.ToProtoError(err)
 	}
@@ -49,8 +50,8 @@ func (h *Handler) WatchTripPositions(
 
 	for {
 		select {
-		case <-stream.Context().Done():
-			return nil
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
 		case position, ok := <-subscription.Positions():
 			switch subscription.Err() {
 			case positionstream.ErrBufferOverflow:
@@ -59,7 +60,7 @@ func (h *Handler) WatchTripPositions(
 				return status.Error(codes.Unavailable, "server is unavailable")
 			}
 			if !ok {
-				return nil
+				return status.FromContextError(ctx.Err()).Err()
 			}
 
 			if err := stream.Send(common.ToProtoPosition(position)); err != nil {

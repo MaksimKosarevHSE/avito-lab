@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
 	triprepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
 	positiontest "github.com/MaksimKosarevHSE/avito-lab/internal/testkit/position"
@@ -57,6 +58,7 @@ func (s *ServiceSuite) TestSavingPositionRollsBackWhenTripUpdateFails() {
 		noopCanceller{},
 		noopMetrics{},
 		noopPositionBroker{},
+		&triplock.Locker{},
 		slog.New(slog.DiscardHandler),
 	)
 
