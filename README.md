@@ -207,7 +207,11 @@ make lint              # статический анализ
 make test-unit         # unit-тесты с race detector
 make test-integration  # PostgreSQL и Redpanda через Testcontainers
 make test              # все тесты
+make test-report       # все тесты с записью вывода в файл
 ```
+
+`make test-report` выводит результат в терминал и сохраняет его в
+`artifacts/test-results/test.log`. Каждый запуск перезаписывает файл.
 
 Для интеграционных тестов должен быть запущен Docker. Сгенерированный код после
 `make generate` не должен изменяться. Это можно проверить так.

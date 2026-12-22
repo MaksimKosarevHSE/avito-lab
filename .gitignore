@@ -5,6 +5,7 @@
 # Сборка
 bin/
 coverage.out
+/artifacts/
 
 # IDE и ОС
 .idea/

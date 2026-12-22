@@ -27,7 +27,7 @@ export OTEL_SERVICE_NAME OTEL_EXPORTER_OTLP_ENDPOINT
 export OTEL_EXPORTER_OTLP_PROTOCOL OTEL_RESOURCE_ATTRIBUTES
 export OTEL_TRACES_SAMPLER OTEL_METRIC_EXPORT_INTERVAL
 
-.PHONY: generate migrate migrate-down migrate-status run lint test test-unit test-integration
+.PHONY: generate migrate migrate-down migrate-status run lint test test-unit test-integration test-report
 
 generate:
 	go generate ./internal/usecase/trip/... ./internal/http/trip/... ./internal/grpc/trip/...
@@ -67,6 +67,10 @@ lint:
 	go tool golangci-lint run ./...
 
 test: test-unit test-integration
+
+test-report:
+	mkdir -p artifacts/test-results
+	bash -o pipefail -c '$(MAKE) test 2>&1 | tee artifacts/test-results/test.log'
 
 test-unit:
 	go test -race -count=2 -cover ./...
