@@ -5,6 +5,7 @@ package create_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
+	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/position"
 	triprepo "github.com/MaksimKosarevHSE/avito-lab/internal/repository/postgres/trip"
 	positiontest "github.com/MaksimKosarevHSE/avito-lab/internal/testkit/position"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/usecase/position/create"
@@ -54,6 +57,9 @@ func (s *ServiceSuite) TestSavingPositionRollsBackWhenTripUpdateFails() {
 		s.app.TxManager,
 		noopCanceller{},
 		noopMetrics{},
+		noopPositionBroker{},
+		&triplock.Locker{},
+		slog.New(slog.DiscardHandler),
 	)
 
 	_, err := service.Create(s.T().Context(), create.Input{
@@ -86,6 +92,12 @@ func (noopCanceller) Cancel(uuid.UUID) bool {
 type noopMetrics struct{}
 
 func (noopMetrics) AddPositionSaved(context.Context) {}
+
+type noopPositionBroker struct{}
+
+func (noopPositionBroker) Publish(position.Position) error {
+	return nil
+}
 
 func TestServiceSuite(t *testing.T) {
 	suite.Run(t, new(ServiceSuite))

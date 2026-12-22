@@ -142,7 +142,7 @@ func (s *Steps) ThenRouteContainsPositions(
 ) {
 	s.t.Helper()
 
-	actual, err := s.app.PositionRepository.GetListByTripID(s.t.Context(), tripID)
+	actual, err := s.app.PositionRepository.GetListByTripID(s.t.Context(), tripID, domainposition.ListFilter{})
 	require.NoError(s.t, err)
 	require.Len(s.t, actual, len(expected))
 	for i := range expected {

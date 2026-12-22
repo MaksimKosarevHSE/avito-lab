@@ -10,7 +10,7 @@ import (
 )
 
 type positionRepository interface {
-	GetListByTripID(ctx context.Context, id uuid.UUID) ([]position.Position, error)
+	GetListByTripID(ctx context.Context, id uuid.UUID, filter position.ListFilter) ([]position.Position, error)
 }
 
 type tripRepository interface {

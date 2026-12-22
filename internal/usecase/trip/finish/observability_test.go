@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/finish"
 )
@@ -43,7 +44,10 @@ func TestService_TripCompletedMetricFollowsTransactionResult(t *testing.T) {
 			service := finish.NewService(
 				txManager,
 				repository,
-				finish.WithObservability(slog.New(slog.DiscardHandler), metrics),
+				&noopBroker{},
+				&triplock.Locker{},
+				slog.New(slog.DiscardHandler),
+				finish.WithMetrics(metrics),
 			)
 			activeTrip := activeTripFixture()
 
@@ -68,6 +72,34 @@ func TestService_TripCompletedMetricFollowsTransactionResult(t *testing.T) {
 			require.Equal(t, test.wantCalls, metrics.completed)
 		})
 	}
+}
+
+func TestService_FinishSucceedsWhenEventPublishingFails(t *testing.T) {
+	f := NewFixture(t)
+	publisher := NewMockTripCompletedPublisher(gomock.NewController(t))
+	f.Service = finish.NewService(
+		f.TxManager,
+		f.Repository,
+		&noopBroker{},
+		&triplock.Locker{},
+		slog.New(slog.DiscardHandler),
+		finish.WithTripCompletedPublisher(publisher),
+	)
+
+	f.TxManager.EXPECT().Do(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, fn func(context.Context) error) error {
+			return fn(ctx)
+		},
+	)
+	f.Repository.EXPECT().GetByIDForUpdate(gomock.Any(), f.Trip.ID).Return(f.Trip, nil)
+	f.Repository.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+	f.Repository.EXPECT().AddStatusHistory(gomock.Any(), gomock.Any()).Return(nil)
+	publisher.EXPECT().PublishTripCompleted(gomock.Any(), gomock.Any()).Return(errors.New("broker unavailable"))
+
+	finishedTrip, err := f.Service.Finish(context.Background(), f.Trip.ID)
+
+	require.NoError(t, err)
+	require.Equal(t, trip.StatusCompleted, finishedTrip.Status)
 }
 
 func activeTripFixture() trip.Trip {

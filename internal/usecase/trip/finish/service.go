@@ -12,29 +12,47 @@ import (
 )
 
 type Service struct {
-	tripRepository TripRepository
-	txManager      TxManager
-	logger         *slog.Logger
-	metrics        TripMetrics
+	tripRepository         TripRepository
+	txManager              TxManager
+	logger                 *slog.Logger
+	metrics                TripMetrics
+	positionBroker         positionBroker
+	tripLocker             tripLocker
+	tripCompletedPublisher TripCompletedPublisher
+}
+
+type tripLocker interface {
+	Lock(ctx context.Context, tripID uuid.UUID) (unlock func(), err error)
 }
 
 type Option func(*Service)
 
-func WithObservability(logger *slog.Logger, metrics TripMetrics) Option {
+func WithMetrics(metrics TripMetrics) Option {
 	return func(service *Service) {
-		service.logger = logger
 		service.metrics = metrics
+	}
+}
+
+func WithTripCompletedPublisher(publisher TripCompletedPublisher) Option {
+	return func(service *Service) {
+		service.tripCompletedPublisher = publisher
 	}
 }
 
 func NewService(
 	txManager TxManager,
 	tripRepository TripRepository,
+	positionBroker positionBroker,
+	tripLocker tripLocker,
+	logger *slog.Logger,
 	options ...Option,
 ) *Service {
 	service := &Service{
 		txManager:      txManager,
 		tripRepository: tripRepository,
+		positionBroker: positionBroker,
+		tripLocker:     tripLocker,
+		logger:         logger,
 	}
 	for _, option := range options {
 		option(service)
@@ -44,11 +62,37 @@ func NewService(
 }
 
 func (s *Service) Finish(ctx context.Context, id uuid.UUID) (trip.Trip, error) {
+	finished, err := s.finishAndCloseStream(ctx, id)
+	if err != nil {
+		return trip.Trip{}, err
+	}
+
+	if s.tripCompletedPublisher != nil {
+		if err := s.tripCompletedPublisher.PublishTripCompleted(ctx, finished); err != nil {
+			s.logger.ErrorContext(
+				ctx,
+				"publish trip completed event",
+				"trip_id", finished.ID,
+				"error", err,
+			)
+		}
+	}
+
+	return finished, nil
+}
+
+func (s *Service) finishAndCloseStream(ctx context.Context, id uuid.UUID) (trip.Trip, error) {
+	unlock, err := s.tripLocker.Lock(ctx, id)
+	if err != nil {
+		return trip.Trip{}, err
+	}
+	defer unlock()
+
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	var finished trip.Trip
 
 	reason := "trip finished"
-	err := s.txManager.Do(ctx, func(ctx context.Context) error {
+	err = s.txManager.Do(ctx, func(ctx context.Context) error {
 		var err error
 		finished, err = s.tripRepository.GetByIDForUpdate(ctx, id)
 		if err != nil {
@@ -82,9 +126,9 @@ func (s *Service) Finish(ctx context.Context, id uuid.UUID) (trip.Trip, error) {
 	if s.metrics != nil {
 		s.metrics.TripCompleted(ctx)
 	}
-	if s.logger != nil {
-		s.logger.InfoContext(ctx, "trip completed", "trip_id", finished.ID)
-	}
+
+	s.logger.InfoContext(ctx, "trip completed", "trip_id", finished.ID)
+	s.positionBroker.FinishTrip(finished.ID)
 
 	return finished, nil
 }

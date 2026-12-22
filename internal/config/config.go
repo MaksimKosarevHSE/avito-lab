@@ -10,32 +10,50 @@ import (
 )
 
 const (
-	httpAddrEnv               = "HTTP_ADDR"
-	httpReadTimeoutEnv        = "HTTP_READ_TIMEOUT"
-	httpReadHeaderTimeoutEnv  = "HTTP_READ_HEADER_TIMEOUT"
-	httpResponseTimeoutEnv    = "HTTP_WRITE_TIMEOUT"
-	httpIdleTimeoutEnv        = "HTTP_IDLE_TIMEOUT"
-	logLevelEnv               = "LOG_LEVEL"
-	shutdownTimeoutEnv        = "SHUTDOWN_TIMEOUT"
-	idempotencyTTLEnv         = "IDEMPOTENCY_TTL"
-	idempotencyCleanupEnv     = "IDEMPOTENCY_CLEANUP_INTERVAL"
-	databaseURLEnv            = "DATABASE_URL"
-	databaseMaxConnsEnv       = "DATABASE_MAX_CONNS"
-	databaseMinConnsEnv       = "DATABASE_MIN_CONNS"
-	databaseMaxLifetimeEnv    = "DATABASE_MAX_CONN_LIFETIME"
-	databaseConnectEnv        = "DATABASE_CONNECT_TIMEOUT"
-	databaseQueryEnv          = "DATABASE_QUERY_TIMEOUT"
-	positionCheckIntervalEnv  = "POSITION_CHECK_INTERVAL"
-	positionsStaleAfterEnv    = "POSITION_STALE_AFTER"
-	positionsWorkersEnv       = "POSITION_WORKERS"
-	positionsQueueSizeEnv     = "POSITION_QUEUE_SIZE"
-	positionsScanBatchSizeEnv = "POSITION_SCAN_BATCH_SIZE"
-	pushHTTPURLEnv            = "PUSH_HTTP_URL"
-	pushRequestTimeoutEnv     = "PUSH_REQUEST_TIMEOUT"
+	httpAddrEnv                 = "HTTP_ADDR"
+	grpcAddrEnv                 = "GRPC_ADDR"
+	httpReadTimeoutEnv          = "HTTP_READ_TIMEOUT"
+	httpReadHeaderTimeoutEnv    = "HTTP_READ_HEADER_TIMEOUT"
+	httpResponseTimeoutEnv      = "HTTP_WRITE_TIMEOUT"
+	httpIdleTimeoutEnv          = "HTTP_IDLE_TIMEOUT"
+	logLevelEnv                 = "LOG_LEVEL"
+	shutdownTimeoutEnv          = "SHUTDOWN_TIMEOUT"
+	idempotencyTTLEnv           = "IDEMPOTENCY_TTL"
+	idempotencyCleanupEnv       = "IDEMPOTENCY_CLEANUP_INTERVAL"
+	databaseURLEnv              = "DATABASE_URL"
+	databaseMaxConnsEnv         = "DATABASE_MAX_CONNS"
+	databaseMinConnsEnv         = "DATABASE_MIN_CONNS"
+	databaseMaxLifetimeEnv      = "DATABASE_MAX_CONN_LIFETIME"
+	databaseConnectEnv          = "DATABASE_CONNECT_TIMEOUT"
+	databaseQueryEnv            = "DATABASE_QUERY_TIMEOUT"
+	positionCheckIntervalEnv    = "POSITION_CHECK_INTERVAL"
+	positionsStaleAfterEnv      = "POSITION_STALE_AFTER"
+	positionsWorkersEnv         = "POSITION_WORKERS"
+	positionsQueueSizeEnv       = "POSITION_QUEUE_SIZE"
+	positionsScanBatchSizeEnv   = "POSITION_SCAN_BATCH_SIZE"
+	pushHTTPURLEnv              = "PUSH_HTTP_URL"
+	pushRequestTimeoutEnv       = "PUSH_REQUEST_TIMEOUT"
+	pushGRPCAddrEnv             = "PUSH_GRPC_ADDR"
+	pushTransportEnv            = "PUSH_TRANSPORT"
+	positionStreamBufferSizeEnv = "POSITION_STREAM_BUFFER_SIZE"
+
+	brokerBrokersEnv        = "BROKER_BROKERS"
+	tripEventsTopicEnv      = "TRIP_EVENTS_TOPIC"
+	tripCommandsTopicEnv    = "TRIP_COMMANDS_TOPIC"
+	tripCommandsDlqTopicEnv = "TRIP_COMMANDS_DLQ_TOPIC"
+	consumerGroupEnv        = "CONSUMER_GROUP"
+)
+
+type PushTransport string
+
+const (
+	PushTransportHTTP PushTransport = "http"
+	PushTransportGRPC PushTransport = "grpc"
 )
 
 type Config struct {
 	HTTP                       HTTPConfig
+	GRPC                       GRPCConfig
 	Database                   DatabaseConfig
 	LogLevel                   slog.Level
 	ShutdownTimeout            time.Duration
@@ -43,18 +61,22 @@ type Config struct {
 	IdempotencyCleanupInterval time.Duration
 	Position                   PositionConfig
 	Push                       PushConfig
+	Broker                     BrokerConfig
 }
 
 type PositionConfig struct {
-	CheckInterval time.Duration
-	StaleAfter    time.Duration
-	ScanBatchSize int32
-	Workers       int32
-	QueueSize     int32
+	CheckInterval    time.Duration
+	StaleAfter       time.Duration
+	ScanBatchSize    int32
+	Workers          int32
+	QueueSize        int32
+	StreamBufferSize int32
 }
 
 type PushConfig struct {
 	HTTPURL        string
+	GRPCAddr       string
+	Transport      PushTransport
 	RequestTimeout time.Duration
 }
 type HTTPConfig struct {
@@ -63,6 +85,10 @@ type HTTPConfig struct {
 	ReadHeaderTimeout time.Duration
 	WriteTimeout      time.Duration
 	IdleTimeout       time.Duration
+}
+
+type GRPCConfig struct {
+	Addr string
 }
 
 type DatabaseConfig struct {
@@ -74,11 +100,24 @@ type DatabaseConfig struct {
 	QueryTimeout    time.Duration
 }
 
+type BrokerConfig struct {
+	Brokers       []string
+	EventsTopic   string
+	CommandsTopic string
+	DLQTopic      string
+	ConsumerGroup string
+}
+
 func Load() (Config, error) {
 	var (
 		cfg Config
 		err error
 	)
+
+	cfg.Broker, err = loadBrokerConfig()
+	if err != nil {
+		return Config{}, err
+	}
 
 	cfg.HTTP.Addr, err = requiredString(httpAddrEnv)
 	if err != nil {
@@ -97,6 +136,10 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.HTTP.IdleTimeout, err = requiredPositiveDuration(httpIdleTimeoutEnv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.GRPC.Addr, err = requiredString(grpcAddrEnv)
 	if err != nil {
 		return Config{}, err
 	}
@@ -177,14 +220,81 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-
-	cfg.Push.HTTPURL, err = requiredString(pushHTTPURLEnv)
+	cfg.Push, err = loadPushConfig()
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.Push.RequestTimeout, err = requiredPositiveDuration(pushRequestTimeoutEnv)
+
+	cfg.Position.StreamBufferSize, err = requiredInt32(positionStreamBufferSizeEnv, 1)
 	if err != nil {
 		return Config{}, err
+	}
+
+	return cfg, nil
+}
+
+func loadPushConfig() (PushConfig, error) {
+	var (
+		cfg PushConfig
+		err error
+	)
+
+	cfg.RequestTimeout, err = requiredPositiveDuration(pushRequestTimeoutEnv)
+	if err != nil {
+		return PushConfig{}, err
+	}
+
+	transport, err := requiredString(pushTransportEnv)
+	if err != nil {
+		return PushConfig{}, err
+	}
+	cfg.Transport = PushTransport(transport)
+
+	switch cfg.Transport {
+	case PushTransportGRPC:
+		cfg.GRPCAddr, err = requiredString(pushGRPCAddrEnv)
+	case PushTransportHTTP:
+		cfg.HTTPURL, err = requiredString(pushHTTPURLEnv)
+	default:
+		return PushConfig{}, fmt.Errorf("%s must be http or grpc", pushTransportEnv)
+	}
+	if err != nil {
+		return PushConfig{}, err
+	}
+
+	return cfg, nil
+}
+
+func loadBrokerConfig() (BrokerConfig, error) {
+	var (
+		cfg BrokerConfig
+		err error
+	)
+
+	brokers, err := requiredString(brokerBrokersEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+	cfg.Brokers = strings.Split(brokers, ",")
+
+	cfg.EventsTopic, err = requiredString(tripEventsTopicEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+
+	cfg.CommandsTopic, err = requiredString(tripCommandsTopicEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+
+	cfg.DLQTopic, err = requiredString(tripCommandsDlqTopicEnv)
+	if err != nil {
+		return BrokerConfig{}, err
+	}
+
+	cfg.ConsumerGroup, err = requiredString(consumerGroupEnv)
+	if err != nil {
+		return BrokerConfig{}, err
 	}
 
 	return cfg, nil

@@ -30,3 +30,11 @@ type positionPushCanceller interface {
 type positionSaveMetrics interface {
 	AddPositionSaved(ctx context.Context)
 }
+
+type positionBroker interface {
+	Publish(position position.Position) error
+}
+
+type tripLocker interface {
+	Lock(ctx context.Context, tripID uuid.UUID) (unlock func(), err error)
+}

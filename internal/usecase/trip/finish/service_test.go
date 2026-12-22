@@ -2,6 +2,7 @@ package finish_test
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	gomock "go.uber.org/mock/gomock"
 
+	"github.com/MaksimKosarevHSE/avito-lab/internal/coordination/triplock"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/domain/trip"
 	"github.com/MaksimKosarevHSE/avito-lab/internal/usecase/trip/finish"
 )
@@ -29,7 +31,7 @@ func NewFixture(t *testing.T) *fixture {
 	ctrl := gomock.NewController(t)
 	repository := NewMockTripRepository(ctrl)
 	txManager := NewMockTxManager(ctrl)
-	service := finish.NewService(txManager, repository)
+	service := finish.NewService(txManager, repository, &noopBroker{}, &triplock.Locker{}, slog.New(slog.DiscardHandler))
 
 	time := time.Now()
 	trip := trip.Trip{
@@ -113,3 +115,7 @@ func TestService_DoNotFinishAlreadyFinished(t *testing.T) {
 	assert.ErrorIs(t, err, trip.ErrTripCompleted)
 	assert.Equal(t, trip.Trip{}, got)
 }
+
+type noopBroker struct{}
+
+func (n *noopBroker) FinishTrip(tripID uuid.UUID) {}

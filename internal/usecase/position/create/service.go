@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +18,9 @@ type Service struct {
 	txManager             txManager
 	positionPushCanceller positionPushCanceller
 	positionMetrics       positionSaveMetrics
+	positionBroker        positionBroker
+	tripLocker            tripLocker
+	logger                *slog.Logger
 }
 
 func NewService(
@@ -25,6 +29,9 @@ func NewService(
 	txManager txManager,
 	positionPushCanceller positionPushCanceller,
 	positionMetrics positionSaveMetrics,
+	positionBroker positionBroker,
+	tripLocker tripLocker,
+	logger *slog.Logger,
 ) *Service {
 	return &Service{
 		positionRepository:    positionRepository,
@@ -32,6 +39,9 @@ func NewService(
 		txManager:             txManager,
 		positionPushCanceller: positionPushCanceller,
 		positionMetrics:       positionMetrics,
+		positionBroker:        positionBroker,
+		tripLocker:            tripLocker,
+		logger:                logger,
 	}
 }
 
@@ -64,8 +74,13 @@ func (s *Service) Create(ctx context.Context, input Input) (position.Position, e
 		return position.Position{}, err
 	}
 
-	var createResult position.Position
+	unlock, err := s.tripLocker.Lock(ctx, value.TripID)
+	if err != nil {
+		return position.Position{}, err
+	}
+	defer unlock()
 
+	var createResult position.Position
 	err = s.txManager.Do(ctx, func(ctx context.Context) error {
 		currTrip, err := s.tripRepository.GetByIDForUpdate(ctx, value.TripID)
 		if err != nil {
@@ -90,5 +105,12 @@ func (s *Service) Create(ctx context.Context, input Input) (position.Position, e
 	}
 	s.positionMetrics.AddPositionSaved(ctx)
 	s.positionPushCanceller.Cancel(value.TripID)
+	if err := s.positionBroker.Publish(createResult); err != nil {
+		s.logger.ErrorContext(
+			ctx,
+			"can not publish new position in broker",
+			"error", err.Error(),
+		)
+	}
 	return createResult, nil
 }
