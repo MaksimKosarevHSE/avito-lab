@@ -5,9 +5,36 @@
 поездок. Данные хранятся в PostgreSQL, телеметрия отправляется через
 OpenTelemetry.
 
+## Архитектура
+
+HTTP- и gRPC-хендлеры и обработчик Kafka-команд вызывают общие сценарии из
+[`internal/usecase`](internal/usecase). Правила поездки живут в
+[`internal/domain`](internal/domain). Usecase задаёт интерфейсы репозиториев и
+публикации событий, а [контейнер](internal/container) передаёт реализации для
+PostgreSQL и Kafka.
+
+```text
+HTTP / gRPC / команды Kafka
+  └── usecase
+      ├── домен
+      ├── PostgreSQL — поездки и координаты
+      └── Kafka — события о завершении
+
+Сканер → приоритетная очередь → воркеры → Push Service
+```
+
+| Лаба | Что добавилось |
+|---|---|
+| [1](https://github.com/MaksimKosarevHSE/avito-lab/pull/1) | HTTP API, PostgreSQL, история статусов и идемпотентное создание поездки. |
+| [2](https://github.com/MaksimKosarevHSE/avito-lab/pull/2) | Разделение на слои, JSON-логи, метрики, трассировка и тесты с PostgreSQL. |
+| [3](https://github.com/MaksimKosarevHSE/avito-lab/pull/3) | История координат, сканер активных поездок, приоритетная очередь и пул воркеров. |
+| [4](https://github.com/MaksimKosarevHSE/avito-lab/pull/4) | gRPC и стрим координат, команды и события Kafka, дедупликация и DLQ. |
+
 ## Запуск
 
-Нужны Go 1.25+, Docker, GNU Make и `tripgoctl`.
+Нужны Go 1.25+, запущенный Docker, GNU Make, `tripgoctl` и `protoc` для
+генерации кода. В примерах используются `curl` и `grpcurl`, в демо также
+понадобятся `jq` и `uuidgen`.
 
 ```bash
 go mod download
@@ -61,10 +88,53 @@ gRPC-сервис предоставляет те же операции: `Create
 клиент отключается с `RESOURCE_EXHAUSTED`, завершение поездки закрывает поток, а
 остановка сервиса возвращает `UNAVAILABLE`.
 
+## Демо
+
+После запуска сервиса создай поездку в отдельном терминале. Новый ID водителя
+позволяет повторить демо при наличии активных поездок в базе.
+
 ```bash
-grpcurl -plaintext -d '{"trip_id":"<TRIP_ID>"}' \
+RPC=tripgo.trip.v1.TripService
+TRIP_ID=$(grpcurl -plaintext -d @ localhost:9091 "$RPC/CreateTrip" <<JSON | jq -er '.id'
+{
+  "userId": "$(uuidgen)",
+  "driverId": "$(uuidgen)",
+  "startPoint": {"latitude": 55.75, "longitude": 37.61},
+  "endPoint": {"latitude": 55.77, "longitude": 37.64},
+  "price": "450"
+}
+JSON
+)
+printf '%s\n' "$TRIP_ID"
+```
+
+В соседнем терминале запусти подписку и вставь ID поездки.
+
+```bash
+read -r -p 'ID поездки: ' TRIP_ID
+grpcurl -plaintext -d "{\"tripId\":\"$TRIP_ID\"}" \
   localhost:9091 tripgo.trip.v1.TripService/WatchTripPositions
 ```
+
+Вернись в терминал, где создал поездку, и отправь точку. Она должна появиться
+в терминале с подпиской.
+
+```bash
+grpcurl -plaintext -d @ localhost:9091 "$RPC/AddPosition" <<JSON
+{
+  "tripId": "$TRIP_ID",
+  "coordinates": {"latitude": 55.76, "longitude": 37.62},
+  "recordedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+}
+JSON
+
+grpcurl -plaintext -d "{\"tripId\":\"$TRIP_ID\"}" localhost:9091 "$RPC/FinishTrip"
+```
+
+`FinishTrip` возвращает `TRIP_STATUS_COMPLETED`, а подписка завершается.
+В Redpanda Console открой `trip.events.v1` и найди `trip.completed` с ключом
+поездки. Адреса Console и Jaeger показывает `tripgoctl connect`. В Jaeger можно
+открыть трейс `FinishTrip` и посмотреть запросы к PostgreSQL и публикацию в Kafka.
 
 ## Kafka
 
@@ -119,6 +189,9 @@ Collector. В Jaeger можно проследить запрос через HTT
 producer и consumer. W3C TraceContext передаётся через gRPC metadata и Kafka
 headers.
 
+JSON дашборда для gRPC и Kafka лежит в
+[`observability/grafana/trip-service-lab-04.json`](observability/grafana/trip-service-lab-04.json).
+
 Основные метрики лабораторной №4:
 
 - `rpc.server.duration`, `rpc.client.duration`;
@@ -137,13 +210,28 @@ make test              # все тесты
 ```
 
 Для интеграционных тестов должен быть запущен Docker. Сгенерированный код после
-`make generate` не должен изменяться:
+`make generate` не должен изменяться. Это можно проверить так.
 
 ```bash
 make generate
 git diff --exit-code -- api internal/generated \
   internal/usecase/trip internal/http/trip internal/grpc/trip
 ```
+
+На коммите [`1017147`](https://github.com/MaksimKosarevHSE/avito-lab/commit/1017147600fc742b8adae69f017abaace5200e24)
+прошли `make generate` без изменений, `make lint` и `make test-unit` с
+race detector.
+
+- При замедлении Push Service очередь росла и сократилась после восстановления.
+  В [PR лабы 3](https://github.com/MaksimKosarevHSE/avito-lab/pull/3#метрики)
+  есть графики. В [тесте воркера](internal/worker/positions/worker_pool_test.go)
+  после паники на первой задаче воркер выполняет вторую, а первую можно снова
+  поставить в очередь.
+- Некорректная команда уходит в DLQ, после чего consumer обрабатывает следующую
+  запись в той же партиции. См. [тест consumer](internal/consumer/tripcommands/consumer_test.go)
+  и [пример с логом](https://github.com/MaksimKosarevHSE/avito-lab/pull/4#dlq).
+  [Тест завершения поездки](internal/usecase/trip/finish/observability_test.go)
+  проверяет успешный `FinishTrip` при ошибке публикации события.
 
 ## Завершение работы
 
